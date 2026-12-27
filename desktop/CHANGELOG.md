@@ -1,5 +1,10 @@
 # Desktop changelog
 
+## v0.2.6
+- Update checks and the Help menu links now use the renamed GitHub repository (`riddle-fiddle`) directly instead of relying
+  on GitHub's redirect from the old name.
+- The website fix for long sentence-style answers (for example "nowhere") needs no update: the app loads the live site.
+
 ## v0.2.5
 - Fixed: the Settings, About and Setup windows opened blank in v0.2.3 and v0.2.4. A hardening option
   (`grantFileProtocolExtraPrivileges` off) stopped the app reading its own bundled pages. It is back to the default; all
