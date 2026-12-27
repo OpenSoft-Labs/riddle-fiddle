@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readGuestSolved, withPoints, mergeSolved, totalPoints, currentStreak, bestStreak, defaultDisplayName, pointsFor, matchAnswer, editDistance } from './progress.js';
+import { readGuestSolved, withPoints, mergeSolved, totalPoints, currentStreak, bestStreak, defaultDisplayName, pointsFor, matchAnswer, editDistance, leadingClause } from './progress.js';
 
 const fakeStorage = (obj) => ({ get length() { return Object.keys(obj).length; }, key: (i) => Object.keys(obj)[i], getItem: (k) => obj[k] });
 
@@ -55,4 +55,25 @@ test('answers: the answer inside a short sentence counts, but only as whole word
 test('edit distance', () => {
   assert.equal(editDistance('kitten', 'sitting'), 3);
   assert.equal(editDistance('', 'abc'), 3);
+});
+
+test('long sentence answers: the opening key part is accepted', () => {
+  const ans = "Nowhere, survivors can't be buried, they're alive.";
+  assert.equal(matchAnswer('nowhere', ans), 'exact');
+  assert.equal(matchAnswer('Nowhere!', ans), 'exact');
+  assert.equal(matchAnswer('nowhre', ans), 'typo');           // still asks which word was meant
+  assert.equal(matchAnswer('buried', ans), null);             // a word from the middle is not the answer
+  assert.equal(matchAnswer('alive', ans), null);
+  assert.equal(matchAnswer('somewhere', ans), null);
+});
+test('leading clause helper', () => {
+  assert.equal(leadingClause("Nowhere, survivors can't be buried, they're alive."), 'nowhere');
+  assert.equal(leadingClause('A piano'), null);               // nothing to shorten
+  assert.equal(leadingClause('U.S.A. is big'), null);         // too short to be a real key part
+  assert.equal(leadingClause('No, it is not'), null);         // 2 letters: too short
+  assert.equal(leadingClause('Time - it flies'), 'time');
+  assert.equal(leadingClause('A well-known name'), null);
+  assert.equal(leadingClause('Answer: Ambrosia - the food of the gods'), null);   // filler opener
+  assert.equal(leadingClause('The same. They both weigh a pound!'), 'same');
+  assert.equal(matchAnswer('answer', 'Answer: Ambrosia'), null);
 });

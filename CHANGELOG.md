@@ -1,5 +1,9 @@
 # Changelog
 
+## Website update
+- Long, sentence-style answers (common in imported riddles) now accept their short key part: "nowhere" is accepted for
+  "Nowhere, survivors can't be buried, they're alive." Words from the middle of the sentence do not count.
+
 > Desktop app changes are now tracked on the `desktop-releases` branch (`desktop/CHANGELOG.md`). Entries below that
 > mention the desktop app are history.
 
