@@ -20,6 +20,18 @@ app.setPath('userData', path.join(app.getPath('appData'), 'Riddle Diddle'));
 
 app.enableSandbox();
 
+// Only one copy of the app may run. A second launch (for example one started by the installer after an update)
+// just brings the existing window to the front and exits, so launches can never pile up.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+app.on('second-instance', () => {
+  if (mainWin) {
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show();
+    mainWin.focus();
+  }
+});
+
 // Treat the remote site as untrusted: https + exact host only (URL parsing, not string prefixes).
 function isOurSite(url) {
   try { const u = new URL(url); return u.protocol === 'https:' && u.host === SITE_HOST; } catch { return false; }
@@ -184,6 +196,7 @@ app.on('web-contents-created', (_e, contents) => {
 });
 
 app.whenReady().then(() => {
+  if (!gotLock) return;
   for (const ses of [session.defaultSession, session.fromPartition(PARTITION)]) {
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     ses.setPermissionCheckHandler(() => false);
