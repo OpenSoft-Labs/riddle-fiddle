@@ -91,10 +91,25 @@ export function editDistance(a, b) {
  *  - tolerates small typos: 1 edit for answers of 5-7 letters, 2 for 8+ letters (none for very short answers)
  *  - accepts the answer inside a short sentence ("it is a clock"), whole words only
  */
+/** The opening part of a long answer, up to the first comma, full stop, semicolon, colon, dash or ?/! ("Nowhere" in "Nowhere, survivors can't be buried"). */
+const FILLER_OPENERS = new Set(['answer', 'because', 'well', 'so', 'ok', 'okay', 'hmm', 'um']);
+export function leadingClause(answer) {
+  const first = String(answer ?? '').split(/[,;:.!?\u2014\u2013]|\s-\s/)[0];
+  const n = normalizeAnswer(first);
+  return n.length >= 3 && n !== normalizeAnswer(answer) && !FILLER_OPENERS.has(n) ? n : null;
+}
+
 export function matchAnswer(guess, answer) {
   const g = normalizeAnswer(guess), a = normalizeAnswer(answer);
   if (!g || !a) return null;
   if (g === a) return 'exact';
+  // Long, sentence-style answers (common in imported riddles): the short key part counts too.
+  const lead = leadingClause(answer);
+  if (lead) {
+    if (g === lead) return 'exact';
+    const allowedLead = lead.length <= 4 ? 0 : lead.length <= 7 ? 1 : 2;
+    if (allowedLead && editDistance(g, lead) <= allowedLead) return 'typo';
+  }
   const allowed = a.length <= 4 ? 0 : a.length <= 7 ? 1 : 2;
   if (allowed && editDistance(g, a) <= allowed) return 'typo';
   if (a.length >= 4) {
