@@ -55,6 +55,12 @@
     const list = document.getElementById('leaderboard');
     const status = document.getElementById('status');
 
+    let lastRows, loading = false;
+    async function refresh() {
+      if (document.hidden || loading) return;
+      loading = true;
+      try { await loadLeaderboard(); } finally { loading = false; }
+    }
     async function loadLeaderboard() {
       const { data, error } = await supabase
         .from('leaderboard')
@@ -63,11 +69,15 @@
         .order('last_scored', { ascending: true })
         .limit(20);
 
-      list.textContent = '';
       if (error) {
         status.textContent = '⚠️ Could not load the leaderboard.';
         return;
       }
+      status.textContent = '';
+      const key = JSON.stringify(data);
+      if (key === lastRows && data?.length) return;
+      lastRows = key;
+      list.replaceChildren();
       if (!data || data.length === 0) {
         status.textContent = 'No scores yet. Log in and be the first on the board!';
         return;
@@ -85,7 +95,10 @@
       });
     }
 
-    loadLeaderboard();
+    setInterval(refresh, 6000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
   </script>
 </body>
 </html>
