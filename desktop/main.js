@@ -6,7 +6,7 @@ const fs = require('fs');
 
 const SITE = 'https://riddle-diddle-preview.vercel.app';
 const SITE_HOST = new URL(SITE).host;
-const RELEASES = 'https://github.com/User-4945/riddle-fiddle/releases';
+const RELEASES = 'https://github.com/OpenSoft-Labs/riddle-fiddle/releases';
 
 // ---------- settings (stored as JSON in the user data folder) ----------
 const DEFAULTS = { autoCheck: true, launchAtLogin: false, setupDone: false };
@@ -181,7 +181,7 @@ function buildMenu() {
       { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
     ] },
     { label: 'Help', submenu: [
-      { label: 'Report an issue or suggest a feature', click: () => openExternalSafe('https://github.com/User-4945/riddle-fiddle/issues/new/choose') },
+      { label: 'Report an issue or suggest a feature', click: () => openExternalSafe('https://github.com/OpenSoft-Labs/riddle-fiddle/issues/new/choose') },
       { label: 'Release notes', click: () => openExternalSafe(RELEASES) },
       ...(isMac ? [] : [{ type: 'separator' }, { label: 'About Riddle Fiddle', click: openAbout }]),
     ] },
