@@ -1,5 +1,11 @@
 # Changelog
 
+## Website update (custom avatars)
+- New preset avatar: **CEO Cat** (original artwork; orange cat in a suit, sunglasses and a small gold crown). Works on every background colour.
+- Custom avatar uploads (PNG/JPEG/WebP, 2 MB) with admin approval: pending images are private, validated and re-encoded on the server, and
+  only go public once an admin approves them. Admin tab has a new **Pending avatars** queue. Rejections show the reason to the member.
+- Needs migration `20261228000000_custom_avatars.sql` and the `avatars` Edge Function (see README).
+
 ## Website update
 - Profile avatars (issue #28): members pick an animal and a colour on the Account page (12 animals x 6 colours, default
   puzzle/coral) and it shows on the leaderboard. Presets only, no uploads, so there is nothing to moderate. Needs the

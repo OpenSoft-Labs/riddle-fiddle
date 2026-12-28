@@ -11,8 +11,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test progress.test.mjs
+      - run: node --test progress.test.mjs avatars.test.mjs
       - run: npm install
         working-directory: supabase/tests
       - run: npm test
         working-directory: supabase/tests
+      - run: npm install
+        working-directory: supabase/functions/avatars
+      - run: npm test
+        working-directory: supabase/functions/avatars
