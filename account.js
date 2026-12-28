@@ -64,4 +64,13 @@ export async function saveDisplayName(userId, name) {
   return supabase.from('user_progress').update({ display_name: name.slice(0, 20), updated_at: new Date().toISOString() }).eq('user_id', userId);
 }
 
+// ----- avatar (public profile) -----
+export async function getAvatar(userId) {
+  const { data } = await supabase.from('profiles').select('avatar').eq('user_id', userId).maybeSingle();
+  return data ? data.avatar : null;
+}
+export async function saveAvatar(userId, avatar) {
+  return supabase.from('profiles').upsert({ user_id: userId, avatar, updated_at: new Date().toISOString() });
+}
+
 export { mergeSolved };
