@@ -5,6 +5,7 @@
   <title>Submit a Riddle✏️</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="stylesheet" href="style.css" />
+  <script src="theme.js"></script>
   <script type="module">
     import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -17,10 +18,10 @@
 <body>
   <header>
     <h1>✏️ Submit a Riddle</h1>
-    <nav class="nav-buttons">
+    <nav class="nav-buttons" aria-label="Main">
       <a href="index.html">🧩 Today's challenge</a>
       <a href="archive.html">📚 Archive</a>
-      <a href="create.html">✏️ Submit</a>
+      <a href="create.html" aria-current="page">✏️ Submit</a>
       <a href="leaderboard.html">🏆 Leaderboard</a>
       <a href="about.html">💡 About</a>
       <a href="account.html">👤 Account</a>

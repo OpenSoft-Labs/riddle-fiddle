@@ -5,6 +5,7 @@
   <title>About Riddle Fiddle 💡</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="stylesheet" href="style.css" />
+  <script src="theme.js"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🧩%3C/text%3E%3C/svg%3E" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet" />
 </head>
@@ -13,11 +14,12 @@
 
   <header>
     <h1>💡 About Riddle Fiddle</h1>
-    <nav class="nav-buttons">
-      <a href="index.html">🏠 Home</a>
-      <a href="create.html">✏️ Create</a>
+    <nav class="nav-buttons" aria-label="Main">
+      <a href="index.html">🧩 Today's challenge</a>
       <a href="archive.html">📚 Archive</a>
+      <a href="create.html">✏️ Submit</a>
       <a href="leaderboard.html">🏆 Leaderboard</a>
+      <a href="about.html" aria-current="page">💡 About</a>
       <a href="account.html">👤 Account</a>
     </nav>
   </header>
@@ -50,22 +52,5 @@
     <p><a href="https://github.com/User-4945/riddle-diddle-preview/issues/new/choose">Report an issue or suggest a feature</a></p>
   </footer>
 
-  <script>
-    const toggleBtn = document.getElementById("theme-toggle");
-    const body = document.body;
-    function applyTheme(theme) {
-      body.classList.toggle("dark", theme === "dark");
-      toggleBtn.textContent = theme === "dark" ? "🌞" : "🌙";
-      localStorage.setItem("theme", theme);
-    }
-    toggleBtn.addEventListener("click", () => {
-      const newTheme = body.classList.contains("dark") ? "light" : "dark";
-      applyTheme(newTheme);
-    });
-    window.addEventListener("load", () => {
-      const savedTheme = localStorage.getItem("theme");
-      applyTheme(savedTheme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
-    });
-  </script>
 </body>
 </html>
