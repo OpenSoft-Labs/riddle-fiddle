@@ -1,7 +1,7 @@
 {
   "name": "riddle-diddle-desktop",
   "productName": "Riddle Fiddle",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Early access desktop app for Riddle Fiddle",
   "author": "FUN Studios",
   "license": "MIT",
@@ -61,7 +61,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Riddle Fiddle",
-      "runAfterFinish": true,
+      "runAfterFinish": false,
       "deleteAppDataOnUninstall": false,
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"

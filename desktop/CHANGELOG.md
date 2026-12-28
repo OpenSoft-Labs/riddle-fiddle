@@ -1,5 +1,10 @@
 # Desktop changelog
 
+## v0.2.7
+- Fixed: after an in-app update, many "Riddle Fiddle" processes could pile up and the app would not open. Only one copy
+  of the app can run now (a second launch just focuses the open window), and the installer no longer launches the app
+  a second time after an update.
+
 ## v0.2.6
 - Update checks and the Help menu links now use the renamed GitHub repository (`riddle-fiddle`) directly instead of relying
   on GitHub's redirect from the old name.
