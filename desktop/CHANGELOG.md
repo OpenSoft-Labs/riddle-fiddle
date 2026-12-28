@@ -1,5 +1,11 @@
 # Desktop changelog
 
+## v0.3.0
+- Fixed: the Daily Challenge riddle could change in the middle of the day when riddles were added, so a riddle you had
+  already solved was replaced by a new one that earned no points. The riddle is now chosen once per day on the server.
+- Includes the leaderboard score fix from 0.2.10, custom avatars and CEO Cat. (The app shows the live website, so these
+  are already live for everyone; this release keeps the app's version in step.)
+
 ## v0.2.10
 - Fixed: a Daily Challenge solve could be saved to your progress without reaching the leaderboard, and the page then said
   "already solved" without retrying. The leaderboard score is now re-posted when you open the Daily Challenge (the website
