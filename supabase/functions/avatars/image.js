@@ -41,6 +41,7 @@ export function dimensions(b, kind) {
 }
 
 /** Validate and re-encode. Returns { webp: Uint8Array, kind }. Throws ImageError with a stable code. */
+/** @returns {{ webp: Uint8Array, kind: string }} */
 export function processAvatar(magick, bytes) {
   const { ImageMagick, MagickFormat, MagickGeometry, MagickReadSettings, Gravity } = magick;
   if (!bytes || !bytes.length) bad('empty', 'Empty file');
@@ -54,6 +55,7 @@ export function processAvatar(magick, bytes) {
   // Force the decoder that matches the sniffed bytes so ImageMagick never auto-detects another (SVG, PDF, MVG...) coder.
   const settings = new MagickReadSettings();
   settings.format = { png: MagickFormat.Png, jpeg: MagickFormat.Jpeg, webp: MagickFormat.WebP }[kind];
+  /** @type {Uint8Array | undefined} */
   let out;
   try {
     ImageMagick.read(bytes, settings, (img) => {
@@ -68,5 +70,5 @@ export function processAvatar(magick, bytes) {
     });
   } catch (e) { if (globalThis.AVATAR_DEBUG) console.error(e); bad('bad_image', 'The image could not be decoded'); }
   if (!out || sniff(out) !== 'webp' || out.length > 262144) bad('bad_image', 'The image could not be processed');
-  return { webp: out, kind };
+  return { webp: /** @type {Uint8Array} */ (out), kind: /** @type {string} */ (kind) };
 }

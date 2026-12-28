@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
 
     const dl = await admin.storage.from('avatar-uploads').download(path);
     if (dl.error || !dl.data) return json(req, 404, { error: 'upload_not_found' });
-    let processed;
+    let processed!: { webp: Uint8Array };
     try {
       const bytes = new Uint8Array(await dl.data.arrayBuffer());
       if (bytes.length > MAX_BYTES) throw new ImageError('too_large', 'Image is larger than 2 MB');
