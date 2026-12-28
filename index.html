@@ -117,6 +117,17 @@
       if (alreadySolved) {
         $('feedback').textContent = '✅ You already solved today\'s riddle. Come back tomorrow!';
         $('feedback').style.color = 'var(--teal)';
+        // Self-heal: the solve is in the member's progress, but an earlier attempt may have been interrupted before the
+        // leaderboard row was written. Make sure today's score is on the board.
+        if (member) {
+          let name = defaultDisplayName(member.email);
+          try { name = (await acct.loadProgress(member)).display_name || name; } catch {}
+          try { await postScore(name); } catch {
+            const warn = document.createElement('p');
+            warn.textContent = '⚠️ We could not update the leaderboard just now. Reload this page to try again.';
+            $('feedback').after(warn);
+          }
+        }
       } else {
         $('answer-area').hidden = false;
       }
@@ -188,13 +199,19 @@
       }
     }
 
+    // Put today's score on the leaderboard. Safe to call any number of times: the database keeps one score per member per day
+    // (error 23505 just means it is already there).
+    async function postScore(name) {
+      const { error } = await supabase.from('scores').insert({
+        name, points: pointsFor(riddle.difficulty), riddle_id: riddle.id, user_id: member.id });
+      if (error && error.code !== '23505') throw error;
+    }
+
     async function saveMemberScore() {
       const pts = pointsFor(riddle.difficulty);
       try {
         const p = await acct.recordSolve(today, riddle.id, pts, member.user_metadata?.display_name || defaultDisplayName(member.email));
-        const name = p.display_name || defaultDisplayName(member.email);
-        const { error } = await supabase.from('scores').insert({ name, points: pts, riddle_id: riddle.id, user_id: member.id });
-        if (error && error.code !== '23505') throw error;   // 23505 = already on the board today
+        await postScore(p.display_name || defaultDisplayName(member.email));
         showSaved('🏆 Saved to your account! See the leaderboard');
       } catch (e) {
         $('feedback').textContent = '⚠️ Correct, but we could not save it right now. Please try again.';
