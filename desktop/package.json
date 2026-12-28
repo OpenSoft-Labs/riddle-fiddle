@@ -42,7 +42,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "User-4945",
+        "owner": "OpenSoft-Labs",
         "repo": "riddle-fiddle",
         "releaseType": "prerelease"
       }
