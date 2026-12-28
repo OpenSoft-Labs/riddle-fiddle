@@ -88,15 +88,18 @@
     let riddle = null;
 
     async function loadDaily() {
-      const { count, error: countError } = await supabase
-        .from('riddles').select('*', { count: 'exact', head: true }).eq('approved', true);
-      if (countError || !count) {
-        $('daily-status').textContent = '⚠️ Could not load today\'s riddle. Please try again later.';
-        return;
+      // The server picks (and remembers) today's riddle, so it cannot change during the day when riddles are added.
+      let data, error;
+      ({ data, error } = await supabase.rpc('daily_riddle'));
+      if (error || !data || data.length === 0) {
+        // Fallback if the function is unavailable: same rotation as before.
+        const { count, error: countError } = await supabase
+          .from('riddles').select('*', { count: 'exact', head: true }).eq('approved', true);
+        if (!countError && count) {
+          const index = dayNumber % count;
+          ({ data, error } = await supabase.from('riddles').select('*').eq('approved', true).order('id').range(index, index));
+        }
       }
-      const index = dayNumber % count;
-      const { data, error } = await supabase
-        .from('riddles').select('*').eq('approved', true).order('id').range(index, index);
       if (error || !data || data.length === 0) {
         $('daily-status').textContent = '⚠️ Could not load today\'s riddle. Please try again later.';
         return;

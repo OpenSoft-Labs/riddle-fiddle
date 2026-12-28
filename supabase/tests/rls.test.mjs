@@ -69,10 +69,11 @@ before(async () => {
     grant usage on schema public to service_role; grant all on all tables in schema public to service_role;
   `);
   await db.exec(readFileSync(new URL('../migrations/20261228000000_custom_avatars.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../migrations/20261228210000_stable_daily_riddle.sql', import.meta.url), 'utf8'));
 });
 
 test('migrations are re-runnable', async () => {
-  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql'])
+  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql', '20261228210000_stable_daily_riddle.sql'])
     await db.exec(readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 });
 
@@ -290,4 +291,15 @@ test('custom avatars: storage policies', async () => {
   const b = (await db.query(`select id, public, file_size_limit, allowed_mime_types from storage.buckets order by id`)).rows;
   assert.deepEqual(b.map((x) => [x.id, x.public, Number(x.file_size_limit)]), [['avatar-pending', false, 262144], ['avatar-uploads', false, 2097152], ['avatars', true, 262144]]);
   assert.deepEqual(b.find((x) => x.id === 'avatar-uploads').allowed_mime_types, ['image/png', 'image/jpeg', 'image/webp']);
+});
+
+test('daily riddle: picked once per day and stable when riddles are added; past days keep what was played', async () => {
+  const first = (await as('anon', '', 'select id from public.daily_riddle()')).rows;
+  assert.equal(first.length, 1);
+  for (let i = 0; i < 5; i++) await db.exec(`insert into public.riddles (question, answer, difficulty, approved) values ('new ${i}', 'a', 'easy', true)`);
+  const again = (await as('anon', '', 'select id from public.daily_riddle()')).rows;
+  assert.deepEqual(again, first);                                   // same riddle even though the pool grew
+  assert.equal((await as('anon', '', 'select count(*)::int c from public.daily_riddles')).rows[0].c >= 1, true);
+  await fails(as('authenticated', ALICE, `insert into public.daily_riddles (day, riddle_id) values ('2030-01-01', 1)`));
+  await fails(as('anon', '', `update public.daily_riddles set riddle_id = 1`));
 });
