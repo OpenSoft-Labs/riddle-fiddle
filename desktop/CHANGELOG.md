@@ -1,5 +1,11 @@
 # Desktop changelog
 
+## v0.3.1
+- The View menu now lists the same links, in the same order, as the website's toolbar (Today's challenge, Archive, Submit,
+  Leaderboard, About, Account), with Ctrl/Cmd+1-6. It reads them from the live site, so they stay in step automatically.
+- Light/dark theme is shared: the theme you pick on the website is also used by the Settings, About and Setup windows.
+- Website: long-answer riddles are offered as multiple choice; every page now has the same toolbar and theme.
+
 ## v0.3.0
 - Fixed: the Daily Challenge riddle could change in the middle of the day when riddles were added, so a riddle you had
   already solved was replaced by a new one that earned no points. The riddle is now chosen once per day on the server.
