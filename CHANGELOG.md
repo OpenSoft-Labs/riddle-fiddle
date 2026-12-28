@@ -1,6 +1,9 @@
 # Changelog
 
 ## Website update
+- Profile avatars (issue #28): members pick an animal and a colour on the Account page (12 animals x 6 colours, default
+  puzzle/coral) and it shows on the leaderboard. Presets only, no uploads, so there is nothing to moderate. Needs the
+  `20261227000000_avatars.sql` migration (new public `profiles` table; each member can change only their own).
 - Long, sentence-style answers (common in imported riddles) now accept their short key part: "nowhere" is accepted for
   "Nowhere, survivors can't be buried, they're alive." Words from the middle of the sentence do not count.
 

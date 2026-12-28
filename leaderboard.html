@@ -35,6 +35,7 @@
   </footer>
 
   <script type="module">
+    import { avatarElement } from './avatars.js';
     import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
     const supabase = createClient(
@@ -57,7 +58,7 @@
     async function loadLeaderboard() {
       const { data, error } = await supabase
         .from('leaderboard')
-        .select('name, points, days_solved, last_scored')
+        .select('name, points, days_solved, last_scored, avatar')
         .order('points', { ascending: false })
         .order('last_scored', { ascending: true })
         .limit(20);
@@ -79,7 +80,7 @@
         pts.textContent = ` · ${row.points} pts`;
         const when = document.createElement('small');
         when.textContent = ` · ${row.days_solved} day${row.days_solved === 1 ? '' : 's'} solved`;
-        li.append(name, pts, when);
+        li.append(avatarElement(row.avatar, 32), name, pts, when);
         list.appendChild(li);
       });
     }

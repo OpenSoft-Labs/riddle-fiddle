@@ -17,7 +17,8 @@ create unique index if not exists scores_one_per_member_per_day
   where user_id is not null;
 
 -- Leaderboard = total points per member. Runs as the caller, so it only exposes what scores already exposes.
-create or replace view public.leaderboard with (security_invoker = true) as
+drop view if exists public.leaderboard;
+create view public.leaderboard with (security_invoker = true) as
   select user_id,
          (array_agg(name order by created_at desc))[1] as name,
          sum(points)::int as points,

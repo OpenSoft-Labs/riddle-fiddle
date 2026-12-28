@@ -80,6 +80,11 @@
       <div class="pane about-section" data-pane="profile">
         <h2>Profile</h2>
         <p>Signed in as <strong id="profile-email"></strong> <span id="verified-badge" class="tag"></span></p>
+        <h3>Avatar</h3>
+        <div class="avatar-preview"><span id="avatar-preview"></span><span class="hint">Shown on the leaderboard.</span></div>
+        <div id="avatar-animals" class="avatar-grid" role="radiogroup" aria-label="Choose an animal"></div>
+        <div id="avatar-colors" class="avatar-grid colors" role="radiogroup" aria-label="Choose a colour"></div>
+        <div class="actions"><button type="button" id="avatar-save">Save avatar</button></div>
         <form id="name-form">
           <label for="display-name">Display name</label>
           <input id="display-name" type="text" maxlength="20" required />
@@ -125,6 +130,7 @@
 
   <script type="module">
     import * as acct from './account.js';
+    import { ANIMALS, COLORS, DEFAULT_AVATAR, parseAvatar, avatarElement } from './avatars.js';
     import { totalPoints, currentStreak, bestStreak } from './progress.js';
 
     const $ = (id) => document.getElementById(id);
@@ -211,6 +217,34 @@
       notice(error ? '❌ ' + friendly(error) : '✅ Name saved.', error ? 'error' : 'ok');
     });
 
+    // ----- avatar picker -----
+    let avatarChoice = parseAvatar(DEFAULT_AVATAR);
+    function renderAvatarPicker() {
+      $('avatar-preview').replaceChildren(avatarElement(avatarChoice.key, 56));
+      const mk = (id, items, current, onPick, label) => {
+        const box = $(id);
+        box.replaceChildren();
+        for (const [key, val] of Object.entries(items)) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'avatar-opt' + (key === current ? ' on' : '');
+          b.setAttribute('role', 'radio');
+          b.setAttribute('aria-checked', String(key === current));
+          b.setAttribute('aria-label', label(key));
+          if (id === 'avatar-animals') b.textContent = val; else b.style.background = val;
+          b.addEventListener('click', () => { onPick(key); renderAvatarPicker(); });
+          box.appendChild(b);
+        }
+      };
+      mk('avatar-animals', ANIMALS, avatarChoice.animal, (k) => { avatarChoice = parseAvatar(`${k}:${avatarChoice.color}`); }, (k) => k);
+      mk('avatar-colors', COLORS, avatarChoice.color, (k) => { avatarChoice = parseAvatar(`${avatarChoice.animal}:${k}`); }, (k) => k + ' colour');
+    }
+    $('avatar-save').addEventListener('click', async () => {
+      const user = await acct.getUser();
+      const { error } = await acct.saveAvatar(user.id, avatarChoice.key);
+      notice(error ? '❌ ' + friendly(error) : '✅ Avatar saved.', error ? 'error' : 'ok');
+    });
+
     // ----- rendering -----
     function li(text) { const x = document.createElement('li'); x.textContent = text; return x; }
 
@@ -254,6 +288,8 @@
         progress = await acct.loadProgress(user); // also merges guest progress from this device
         $('display-name').value = progress.display_name || '';
         renderProgress(progress);
+        avatarChoice = parseAvatar(await acct.getAvatar(user.id));
+        renderAvatarPicker();
         $('sync-status').textContent = 'Synced to your account. Your progress follows you to any device.';
       } catch (e) {
         $('sync-status').textContent = '⚠️ Could not sync right now: ' + friendly(e);

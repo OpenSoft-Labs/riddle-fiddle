@@ -53,10 +53,12 @@ before(async () => {
   await db.exec(`grant select, insert, update, delete on public.admins, public.user_progress to authenticated;
                  grant select, insert on public.scores to anon;`);   // mimic Supabase default grants
   await db.exec(readFileSync(new URL('../migrations/20261226130000_members_only_leaderboard.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../migrations/20261227000000_avatars.sql', import.meta.url), 'utf8'));
+  await db.exec(`grant select, insert, update, delete on public.profiles to authenticated; grant select on public.profiles to anon;`);
 });
 
 test('migrations are re-runnable', async () => {
-  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql'])
+  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql'])
     await db.exec(readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 });
 
@@ -162,4 +164,21 @@ test('deleting an auth user removes their progress and admin row; scores are kep
   await db.exec(`delete from auth.users where id='${MALLORY}'`);
   const s = await db.query("select user_id from public.scores where name='m'");
   assert.equal(s.rows[0].user_id, null);
+});
+
+test('profiles: public read, own-only writes, avatar format enforced, anon cannot write', async () => {
+  await as('authenticated', ALICE, `insert into public.profiles(user_id, avatar) values ('${ALICE}','fox:teal')`);
+  assert.equal((await as('anon', null, 'select avatar from public.profiles')).rows[0].avatar, 'fox:teal');
+  await fails(as('authenticated', MALLORY, `insert into public.profiles(user_id, avatar) values ('${BOB}','owl:rose')`));
+  await fails(as('authenticated', ALICE, `insert into public.profiles(user_id, avatar) values ('${ALICE}','<script>')`));
+  await as('authenticated', MALLORY, `update public.profiles set avatar='cat:sky' where user_id='${ALICE}'`);
+  assert.equal((await as('anon', null, 'select avatar from public.profiles')).rows[0].avatar, 'fox:teal');
+  await as('authenticated', ALICE, `update public.profiles set avatar='owl:rose' where user_id='${ALICE}'`);
+  assert.equal((await as('anon', null, 'select avatar from public.profiles')).rows[0].avatar, 'owl:rose');
+  await fails(as('anon', null, `insert into public.profiles(user_id, avatar) values ('${BOB}','cat:sky')`));
+});
+
+test('leaderboard view exposes the avatar', async () => {
+  const r = await as('anon', null, 'select * from public.leaderboard');
+  assert.ok('avatar' in (r.fields ? Object.fromEntries(r.fields.map(f => [f.name, 1])) : r.rows[0] || {}));
 });
