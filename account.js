@@ -65,12 +65,53 @@ export async function saveDisplayName(userId, name) {
 }
 
 // ----- avatar (public profile) -----
-export async function getAvatar(userId) {
-  const { data } = await supabase.from('profiles').select('avatar').eq('user_id', userId).maybeSingle();
-  return data ? data.avatar : null;
+export async function getProfile(userId) {
+  const { data } = await supabase.from('profiles').select('avatar,custom_avatar_path').eq('user_id', userId).maybeSingle();
+  return data || null;
 }
 export async function saveAvatar(userId, avatar) {
   return supabase.from('profiles').upsert({ user_id: userId, avatar, updated_at: new Date().toISOString() });
+}
+
+// ----- custom avatar uploads (moderated) -----
+export const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+
+async function functionError(error) {
+  try { const j = await error.context.json(); return j.error || 'server_error'; } catch { return 'server_error'; }
+}
+/** Upload to the private bucket, then ask the server to validate it and queue it for approval. */
+export async function uploadAvatar(userId, file) {
+  // Client checks are only for quick feedback: the bucket limits and the Edge Function check everything again.
+  if (!AVATAR_TYPES.includes(file.type)) return { error: 'bad_type' };
+  if (file.size > AVATAR_MAX_BYTES) return { error: 'too_large' };
+  const path = `${userId}/${crypto.randomUUID()}`;
+  const up = await supabase.storage.from('avatar-uploads').upload(path, file, { contentType: file.type, upsert: false });
+  if (up.error) return { error: 'upload_failed' };
+  const { data, error } = await supabase.functions.invoke('avatars', { body: { action: 'submit', path } });
+  if (error) return { error: await functionError(error) };
+  return { data };
+}
+export async function latestSubmission(userId) {
+  const { data } = await supabase.from('avatar_submissions').select('id,status,reason,created_at')
+    .eq('user_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  return data || null;
+}
+
+// ----- avatar moderation (admins) -----
+export async function listSubmissions() {
+  const { data, error } = await supabase.from('avatar_submissions')
+    .select('id,user_id,display_name,status,reason,created_at,reviewed_at').order('created_at', { ascending: false }).limit(40);
+  if (error) throw error;
+  return data || [];
+}
+export async function previewUrl(sub) {
+  const { data } = await supabase.storage.from('avatar-pending').createSignedUrl(`${sub.user_id}/${sub.id}.webp`, 300);
+  return data ? data.signedUrl : null;
+}
+export async function reviewAvatar(id, approve, reason) {
+  const { data, error } = await supabase.functions.invoke('avatars', { body: { action: 'review', id, approve, reason: reason || undefined } });
+  return error ? { error: await functionError(error) } : { data };
 }
 
 export { mergeSolved };

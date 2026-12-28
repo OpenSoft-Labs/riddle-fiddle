@@ -74,3 +74,22 @@ Setup for a new Supabase project: apply `supabase/migrations/*.sql`, then see th
 ## Desktop app
 The desktop app and its build pipeline now live on the [`desktop-releases`](../../tree/desktop-releases) branch. Releases
 are still published in this repository's Releases, so installed apps keep updating.
+
+## Profile avatars and custom uploads (website v1.5 / desktop 0.2.8)
+
+Members can pick a preset avatar (including **CEO Cat**) or upload their own picture. Uploads are never public until an admin approves them.
+
+**How it works**
+1. The browser uploads the file to the private bucket `avatar-uploads` (own folder only, 2 MB, PNG/JPEG/WebP enforced by the bucket).
+2. It then calls the `avatars` Edge Function. The function (running with Supabase's own service role, which is never in the repo or the browser) checks the file size and the *real* bytes (not the name or MIME type), refuses oversize dimensions before decoding, re-encodes to a 256x256 WebP (all metadata dropped), deletes the raw upload and stores the result in the private bucket `avatar-pending`. A `pending` row goes in `avatar_submissions`.
+3. Limits: one pending upload at a time, at most 5 submissions per rolling 24 hours per member.
+4. Admins (Account -> Admin -> Pending avatars) preview pending images through short-lived signed URLs, then approve or reject (optional reason). Only the Edge Function can do this, after checking `is_admin()` as the caller. Approval copies the image to the public bucket `avatars` and points the member's profile at it; rejection deletes it. Members keep their previous avatar until approval and see a rejection reason on their Profile tab.
+5. Members cannot write `profiles.custom_avatar_path`, `avatar_submissions`, or the `avatars` / `avatar-pending` buckets (column-level grants, RLS and storage policies; see `supabase/migrations/20261228000000_custom_avatars.sql`).
+
+**Required Supabase setup (once, by the project owner)**
+1. Apply the migration `supabase/migrations/20261228000000_custom_avatars.sql` (creates the tables, functions, three storage buckets and their policies; safe to re-run).
+2. Deploy the function: `supabase functions deploy avatars --project-ref kvnadhknocxbcbiyobil` (keep "Verify JWT" on). Supabase injects `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` itself; do not set or share the service-role key anywhere else.
+3. Optional secret `ALLOWED_ORIGINS` (comma separated) if the site is served from another origin than `https://riddle-diddle-preview.vercel.app`.
+4. Deploy the website (the CSP in `vercel.json` now allows images from the Supabase project host).
+
+Tests: `node --test avatars.test.mjs`, `cd supabase/tests && npm test` (RLS/storage/moderation SQL on an in-memory Postgres) and `cd supabase/functions/avatars && npm install && npm test` (image validation and re-encoding).

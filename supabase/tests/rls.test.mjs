@@ -55,10 +55,24 @@ before(async () => {
   await db.exec(readFileSync(new URL('../migrations/20261226130000_members_only_leaderboard.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../migrations/20261227000000_avatars.sql', import.meta.url), 'utf8'));
   await db.exec(`grant select, insert, update, delete on public.profiles to authenticated; grant select on public.profiles to anon;`);
+  // minimal stand-in for Supabase Storage + the service role
+  await db.exec(`
+    create role service_role nologin bypassrls;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text);
+    alter table storage.objects enable row level security;
+    create function storage.foldername(name text) returns text[] language sql immutable
+      as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+    grant usage on schema storage to anon, authenticated, service_role;
+    grant select, insert, update, delete on storage.objects to authenticated;
+    grant usage on schema public to service_role; grant all on all tables in schema public to service_role;
+  `);
+  await db.exec(readFileSync(new URL('../migrations/20261228000000_custom_avatars.sql', import.meta.url), 'utf8'));
 });
 
 test('migrations are re-runnable', async () => {
-  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql'])
+  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql'])
     await db.exec(readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 });
 
@@ -181,4 +195,99 @@ test('profiles: public read, own-only writes, avatar format enforced, anon canno
 test('leaderboard view exposes the avatar', async () => {
   const r = await as('anon', null, 'select * from public.leaderboard');
   assert.ok('avatar' in (r.fields ? Object.fromEntries(r.fields.map(f => [f.name, 1])) : r.rows[0] || {}));
+});
+
+// ---------------------------------------------------------------- custom avatars
+const SUB1 = '11111111-1111-4111-8111-111111111111';
+const SUB2 = '22222222-2222-4222-8222-222222222222';
+const svc = (sql, params) => as('service_role', '', sql, params);
+
+test('custom avatars: members cannot write the image pointer or bypass moderation via profiles', async () => {
+  const path = `${ALICE}/${SUB1}.webp`;
+  await fails(as('authenticated', ALICE, `update public.profiles set custom_avatar_path='${path}' where user_id='${ALICE}'`));
+  await fails(as('authenticated', ALICE, `insert into public.profiles(user_id, avatar, custom_avatar_path) values ('${BOB}','fox:teal','${path}')`));
+  await fails(as('authenticated', BOB, `insert into public.profiles(user_id, avatar, custom_avatar_path) values ('${BOB}','fox:teal','${path}')`));
+  // choosing presets still works
+  await as('authenticated', BOB, `insert into public.profiles(user_id, avatar) values ('${BOB}','ceocat:indigo')`);
+  await as('authenticated', ALICE, `update public.profiles set avatar='ceocat:coral' where user_id='${ALICE}'`);
+});
+
+test('custom avatars: members and anon cannot touch submissions or call the moderation functions', async () => {
+  for (const role of ['anon', 'authenticated']) {
+    await fails(as(role, ALICE, `insert into public.avatar_submissions (user_id, display_name) values ('${ALICE}','x')`));
+    await fails(as(role, ALICE, `select public.avatar_submit('${ALICE}', 'Alice', '${SUB1}')`));
+    await fails(as(role, ADMIN, `select public.avatar_review('${SUB1}', '${ADMIN}', true, null)`));
+    await fails(as(role, ALICE, `select public.avatar_check_quota('${ALICE}')`));
+  }
+});
+
+test('custom avatars: submit -> pending, private to owner and admins, one pending at a time', async () => {
+  await svc(`select public.avatar_submit($1, 'Alice', $2)`, [ALICE, SUB1]);
+  assert.equal((await as('authenticated', ALICE, 'select status from public.avatar_submissions')).rows[0].status, 'pending');
+  assert.equal((await as('authenticated', BOB, 'select * from public.avatar_submissions')).rows.length, 0);
+  assert.equal((await as('authenticated', ADMIN, 'select display_name from public.avatar_submissions')).rows[0].display_name, 'Alice');
+  assert.equal((await as('anon', '', 'select * from public.profiles where custom_avatar_path is not null')).rows.length, 0);
+  await assert.rejects(svc(`select public.avatar_submit($1, 'Alice', $2)`, [ALICE, SUB2]), /already_pending/);
+  // members cannot edit or delete their submission
+  assert.equal((await as('authenticated', ALICE, `update public.avatar_submissions set status='approved' returning 1`).catch(() => ({ rows: [] }))).rows.length, 0);
+  assert.equal((await as('authenticated', ALICE, 'select status from public.avatar_submissions')).rows[0].status, 'pending');
+});
+
+test('custom avatars: only admins review; rejection keeps the old avatar and records the reason', async () => {
+  await assert.rejects(svc(`select public.avatar_review($1, $2, true, null)`, [SUB1, BOB]), /not_admin/);
+  const r = (await svc(`select public.avatar_review($1, $2, false, '  not a face  ')`, [SUB1, ADMIN])).rows[0].avatar_review;
+  assert.equal(r.old_public_path, null);
+  const row = (await as('authenticated', ALICE, 'select status, reason from public.avatar_submissions')).rows[0];
+  assert.deepEqual([row.status, row.reason], ['rejected', 'not a face']);
+  assert.equal((await as('anon', '', `select avatar, custom_avatar_path from public.profiles where user_id='${ALICE}'`)).rows[0].avatar, 'ceocat:coral');
+  await assert.rejects(svc(`select public.avatar_review($1, $2, true, null)`, [SUB1, ADMIN]), /already_reviewed/);
+});
+
+test('custom avatars: approval updates profile and leaderboard, returns old image for cleanup', async () => {
+  await svc(`select public.avatar_submit($1, 'Alice', $2)`, [ALICE, SUB2]);
+  const r1 = (await svc(`select public.avatar_review($1, $2, true, null)`, [SUB2, ADMIN])).rows[0].avatar_review;
+  assert.equal(r1.path, `${ALICE}/${SUB2}.webp`);
+  const prof = (await as('anon', '', `select avatar, custom_avatar_path from public.profiles where user_id='${ALICE}'`)).rows[0];
+  assert.deepEqual([prof.avatar, prof.custom_avatar_path], ['custom:image', `${ALICE}/${SUB2}.webp`]);
+  // a member can switch back to a preset without losing the approved image
+  await as('authenticated', ALICE, `update public.profiles set avatar='fox:teal' where user_id='${ALICE}'`);
+  assert.equal((await as('anon', '', `select custom_avatar_path from public.profiles where user_id='${ALICE}'`)).rows[0].custom_avatar_path, `${ALICE}/${SUB2}.webp`);
+  // new profile (no row yet) is created on approval
+  const NEW = '00000000-0000-0000-0000-0000000000e1';
+  await db.exec(`insert into auth.users values ('${NEW}','new@example.com')`);
+  await svc(`select public.avatar_submit($1, 'Newbie', $2)`, [NEW, '33333333-3333-4333-8333-333333333333']);
+  await svc(`select public.avatar_review('33333333-3333-4333-8333-333333333333', $1, true, null)`, [ADMIN]);
+  assert.equal((await as('anon', '', `select avatar from public.profiles where user_id='${NEW}'`)).rows[0].avatar, 'custom:image');
+  // leaderboard exposes it
+  await as('authenticated', NEW, "insert into public.scores (name, points, user_id) values ('newbie', 5, $1)", [NEW]);
+  const lb = (await as('anon', '', `select avatar, custom_avatar_path from public.leaderboard where user_id='${NEW}'`)).rows[0];
+  assert.deepEqual([lb.avatar, lb.custom_avatar_path], ['custom:image', `${NEW}/33333333-3333-4333-8333-333333333333.webp`]);
+});
+
+test('custom avatars: rate limit of 5 submissions per rolling day', async () => {
+  const U = '00000000-0000-0000-0000-0000000000d1';
+  await db.exec(`insert into auth.users values ('${U}','rate@example.com')`);
+  for (let i = 0; i < 5; i++) {
+    const id = `44444444-4444-4444-8444-44444444444${i}`;
+    await svc(`select public.avatar_submit($1, 'R', $2)`, [U, id]);
+    await svc(`select public.avatar_review($1, $2, false, 'no')`, [id, ADMIN]);
+  }
+  await assert.rejects(svc(`select public.avatar_submit($1, 'R', gen_random_uuid())`, [U]), /rate_limited/);
+});
+
+test('custom avatars: storage policies', async () => {
+  const ins = (uid, bucket, name) => as('authenticated', uid, `insert into storage.objects (bucket_id, name) values ('${bucket}', '${name}')`);
+  await ins(ALICE, 'avatar-uploads', `${ALICE}/a.png`);
+  await fails(ins(ALICE, 'avatar-uploads', `${BOB}/a.png`));            // not someone else's folder
+  await fails(ins(ALICE, 'avatar-pending', `${ALICE}/a.webp`));          // cannot write pending
+  await fails(ins(ALICE, 'avatars', `${ALICE}/a.webp`));                 // cannot write the public bucket
+  await fails(as('anon', '', `insert into storage.objects (bucket_id, name) values ('avatar-uploads', 'x/y.png')`));
+  assert.equal((await as('authenticated', ALICE, `select * from storage.objects where bucket_id='avatar-uploads'`)).rows.length, 0); // nobody reads raw uploads
+  await db.exec(`insert into storage.objects (bucket_id, name) values ('avatar-pending', '${ALICE}/p.webp')`);
+  assert.equal((await as('authenticated', ALICE, `select * from storage.objects where bucket_id='avatar-pending'`)).rows.length, 0);
+  assert.equal((await as('authenticated', ADMIN, `select * from storage.objects where bucket_id='avatar-pending'`)).rows.length, 1);
+  assert.equal((await as('authenticated', ALICE, `delete from storage.objects where bucket_id='avatar-uploads' returning 1`).catch(() => ({ rows: [] }))).rows.length, 0); // only the Edge Function deletes
+  const b = (await db.query(`select id, public, file_size_limit, allowed_mime_types from storage.buckets order by id`)).rows;
+  assert.deepEqual(b.map((x) => [x.id, x.public, Number(x.file_size_limit)]), [['avatar-pending', false, 262144], ['avatar-uploads', false, 2097152], ['avatars', true, 262144]]);
+  assert.deepEqual(b.find((x) => x.id === 'avatar-uploads').allowed_mime_types, ['image/png', 'image/jpeg', 'image/webp']);
 });

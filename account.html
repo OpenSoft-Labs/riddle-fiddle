@@ -85,6 +85,14 @@
         <div id="avatar-animals" class="avatar-grid" role="radiogroup" aria-label="Choose an animal"></div>
         <div id="avatar-colors" class="avatar-grid colors" role="radiogroup" aria-label="Choose a colour"></div>
         <div class="actions"><button type="button" id="avatar-save">Save avatar</button></div>
+        <h3>Custom avatar</h3>
+        <p class="hint">Upload your own picture: PNG, JPEG or WebP, up to 2 MB. An admin approves every picture before anyone else can see it.</p>
+        <div id="avatar-status" class="avatar-status" role="status" aria-live="polite"></div>
+        <div class="actions">
+          <label class="cta-button upload-btn" for="avatar-file">Upload custom avatar</label>
+          <input id="avatar-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+          <button type="button" id="avatar-use-custom" hidden>Use my approved picture</button>
+        </div>
         <form id="name-form">
           <label for="display-name">Display name</label>
           <input id="display-name" type="text" maxlength="20" required />
@@ -117,6 +125,9 @@
         <div class="actions">
           <a class="cta-button" href="moderate.html">Open management tools</a>
         </div>
+        <h3>Pending avatars <span id="adm-avatar-count" class="tag"></span></h3>
+        <p id="adm-avatar-empty" class="hint">No avatars waiting for review.</p>
+        <ul id="adm-avatars" class="avatar-queue"></ul>
         <h3>Members</h3>
         <ul id="adm-users" class="leaderboard"></ul>
       </div>
@@ -130,7 +141,7 @@
 
   <script type="module">
     import * as acct from './account.js';
-    import { ANIMALS, COLORS, DEFAULT_AVATAR, parseAvatar, avatarElement } from './avatars.js';
+    import { ANIMALS, COLORS, DEFAULT_AVATAR, CUSTOM_AVATAR, parseAvatar, avatarElement, animalGlyph, profileAvatar, usesCustom } from './avatars.js';
     import { totalPoints, currentStreak, bestStreak } from './progress.js';
 
     const $ = (id) => document.getElementById(id);
@@ -219,8 +230,11 @@
 
     // ----- avatar picker -----
     let avatarChoice = parseAvatar(DEFAULT_AVATAR);
+    let profile = null;      // { avatar, custom_avatar_path } as saved
     function renderAvatarPicker() {
-      $('avatar-preview').replaceChildren(avatarElement(avatarChoice.key, 56));
+      $('avatar-preview').replaceChildren(profileAvatar(
+        profile && profile.avatar === CUSTOM_AVATAR && !avatarChoice.dirty ? profile : { avatar: avatarChoice.key }, 56));
+      $('avatar-use-custom').hidden = !(profile && profile.custom_avatar_path && profile.avatar !== CUSTOM_AVATAR);
       const mk = (id, items, current, onPick, label) => {
         const box = $(id);
         box.replaceChildren();
@@ -231,18 +245,57 @@
           b.setAttribute('role', 'radio');
           b.setAttribute('aria-checked', String(key === current));
           b.setAttribute('aria-label', label(key));
-          if (id === 'avatar-animals') b.textContent = val; else b.style.background = val;
+          if (id === 'avatar-animals') b.appendChild(animalGlyph(key)); else b.style.background = val;
           b.addEventListener('click', () => { onPick(key); renderAvatarPicker(); });
           box.appendChild(b);
         }
       };
-      mk('avatar-animals', ANIMALS, avatarChoice.animal, (k) => { avatarChoice = parseAvatar(`${k}:${avatarChoice.color}`); }, (k) => k);
-      mk('avatar-colors', COLORS, avatarChoice.color, (k) => { avatarChoice = parseAvatar(`${avatarChoice.animal}:${k}`); }, (k) => k + ' colour');
+      mk('avatar-animals', ANIMALS, avatarChoice.animal, (k) => { avatarChoice = { ...parseAvatar(`${k}:${avatarChoice.color}`), dirty: true }; }, (k) => k);
+      mk('avatar-colors', COLORS, avatarChoice.color, (k) => { avatarChoice = { ...parseAvatar(`${avatarChoice.animal}:${k}`), dirty: true }; }, (k) => k + ' colour');
     }
     $('avatar-save').addEventListener('click', async () => {
       const user = await acct.getUser();
       const { error } = await acct.saveAvatar(user.id, avatarChoice.key);
       notice(error ? '❌ ' + friendly(error) : '✅ Avatar saved.', error ? 'error' : 'ok');
+      if (!error) { profile = { ...(profile || {}), avatar: avatarChoice.key }; avatarChoice.dirty = false; renderAvatarPicker(); }
+    });
+    $('avatar-use-custom').addEventListener('click', async () => {
+      const user = await acct.getUser();
+      const { error } = await acct.saveAvatar(user.id, CUSTOM_AVATAR);
+      notice(error ? '❌ ' + friendly(error) : '✅ Now showing your approved picture.', error ? 'error' : 'ok');
+      if (!error) { profile = { ...profile, avatar: CUSTOM_AVATAR }; avatarChoice.dirty = false; renderAvatarPicker(); }
+    });
+
+    // ----- custom avatar upload -----
+    const UPLOAD_MSG = {
+      bad_type: 'Only PNG, JPEG or WebP pictures can be used.', too_large: 'That file is over 2 MB.',
+      too_small: 'The picture must be at least 32 x 32 pixels.', too_big_dimensions: 'The picture is too large (max 4096 x 4096).',
+      bad_image: 'That file is not a valid picture.', empty: 'That file is empty.',
+      already_pending: 'You already have a picture waiting for approval.', rate_limited: 'Too many uploads today. Try again tomorrow.',
+      upload_failed: 'The upload failed. Please try again.', not_signed_in: 'Please sign in again.',
+    };
+    async function renderAvatarStatus(userId) {
+      const box = $('avatar-status');
+      const sub = await acct.latestSubmission(userId).catch(() => null);
+      box.className = 'avatar-status';
+      box.textContent = '';
+      if (!sub) return;
+      if (sub.status === 'pending') { box.classList.add('pending'); box.textContent = '⏳ Your avatar is awaiting admin approval.'; }
+      else if (sub.status === 'rejected') {
+        box.classList.add('rejected');
+        box.textContent = '❌ Your last picture was not approved' + (sub.reason ? ': ' + sub.reason : '.') + ' You can upload another one.';
+      }
+    }
+    $('avatar-file').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      const user = await acct.getUser();
+      notice('Uploading…', 'ok');
+      const { error } = await acct.uploadAvatar(user.id, file);
+      if (error) notice('❌ ' + (UPLOAD_MSG[error] || 'Could not upload that picture.'), 'error');
+      else notice('✅ Uploaded. Your avatar is awaiting admin approval.', 'ok');
+      await renderAvatarStatus(user.id);
     });
 
     // ----- rendering -----
@@ -276,6 +329,48 @@
       for (const u of data || []) list.appendChild(li(`${u.display_name || '(no name)'}: ${totalPoints(u.solved || {})} points, ${Object.keys(u.solved || {}).length} days`));
     }
 
+    async function renderAvatarQueue() {
+      const list = $('adm-avatars');
+      list.replaceChildren();
+      const subs = await acct.listSubmissions();
+      const pending = subs.filter((s) => s.status === 'pending');
+      $('adm-avatar-count').textContent = pending.length ? pending.length + ' waiting' : '';
+      $('adm-avatar-empty').hidden = pending.length > 0;
+      const row = async (s) => {
+        const item = document.createElement('li');
+        const img = document.createElement('img');
+        img.alt = 'Submitted avatar';
+        if (s.status === 'pending') { const url = await acct.previewUrl(s); if (url) img.src = url; }
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        const when = new Date(s.created_at).toLocaleString();
+        const who = document.createElement('strong');
+        who.textContent = s.display_name || '(no name)';
+        meta.append(who, document.createElement('br'), document.createTextNode(`Submitted ${when} · ${s.status}`
+          + (s.reason ? ` · ${s.reason}` : '') + (s.reviewed_at ? ` · reviewed ${new Date(s.reviewed_at).toLocaleString()}` : '')));
+        if (s.status === 'pending') {
+          const reason = document.createElement('input');
+          reason.type = 'text'; reason.maxLength = 200; reason.placeholder = 'Rejection reason (optional)';
+          reason.setAttribute('aria-label', 'Rejection reason');
+          const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'Approve';
+          const no = document.createElement('button'); no.type = 'button'; no.textContent = 'Reject';
+          const act = async (approve) => {
+            ok.disabled = no.disabled = true;
+            const { error } = await acct.reviewAvatar(s.id, approve, reason.value.trim());
+            notice(error ? '❌ ' + (error === 'forbidden' ? 'Admins only.' : error === 'already_reviewed' ? 'Already reviewed.' : 'Could not save that decision.')
+                         : approve ? '✅ Approved. It is now public.' : '✅ Rejected.', error ? 'error' : 'ok');
+            renderAvatarQueue().catch(() => {});
+          };
+          ok.addEventListener('click', () => act(true));
+          no.addEventListener('click', () => act(false));
+          meta.append(document.createElement('br'), reason, document.createElement('br'), ok, ' ', no);
+        }
+        item.append(...(s.status === 'pending' ? [img] : []), meta);
+        return item;
+      };
+      for (const s of [...pending, ...subs.filter((x) => x.status !== 'pending').slice(0, 10)]) list.appendChild(await row(s));
+    }
+
     async function render() {
       const user = await acct.getUser();
       $('guest-view').hidden = !!user;
@@ -288,15 +383,17 @@
         progress = await acct.loadProgress(user); // also merges guest progress from this device
         $('display-name').value = progress.display_name || '';
         renderProgress(progress);
-        avatarChoice = parseAvatar(await acct.getAvatar(user.id));
+        profile = await acct.getProfile(user.id);
+        avatarChoice = parseAvatar(profile && profile.avatar);
         renderAvatarPicker();
+        renderAvatarStatus(user.id);
         $('sync-status').textContent = 'Synced to your account. Your progress follows you to any device.';
       } catch (e) {
         $('sync-status').textContent = '⚠️ Could not sync right now: ' + friendly(e);
       }
       const admin = await acct.isAdmin();
       $('admin-tab').hidden = !admin;
-      if (admin) renderAdmin().catch(() => {});
+      if (admin) { renderAdmin().catch(() => {}); renderAvatarQueue().catch(() => {}); }
     }
 
     supabase.auth.onAuthStateChange((event) => {

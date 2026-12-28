@@ -1,0 +1,2 @@
+{ "name": "avatars-function-tests", "private": true, "type": "module", "scripts": { "test": "node --test" },
+  "devDependencies": { "@imagemagick/magick-wasm": "0.0.30", "sharp": "^0.33.5" } }
