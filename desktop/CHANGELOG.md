@@ -1,5 +1,10 @@
 # Desktop changelog
 
+## v0.2.10
+- Fixed: a Daily Challenge solve could be saved to your progress without reaching the leaderboard, and the page then said
+  "already solved" without retrying. The leaderboard score is now re-posted when you open the Daily Challenge (the website
+  fix is live for everyone; this release just keeps the app's version in step).
+
 ## v0.2.9
 - The shared website now refreshes avatars, moderation status and leaderboard images automatically while visible and on return.
 - Preset saves respect profile permissions. Admin decisions reconcile uncertain responses and the queue avoids duplicate rows.
