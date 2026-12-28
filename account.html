@@ -235,7 +235,9 @@
       $('avatar-preview').replaceChildren(profileAvatar(
         profile && profile.avatar === CUSTOM_AVATAR && !avatarChoice.dirty ? profile : { avatar: avatarChoice.key }, 56));
       $('avatar-use-custom').hidden = !(profile && profile.custom_avatar_path && profile.avatar !== CUSTOM_AVATAR);
+      const showingCustom = usesCustom(profile) && !avatarChoice.dirty;
       const mk = (id, items, current, onPick, label) => {
+        if (showingCustom) current = null;
         const box = $(id);
         box.replaceChildren();
         for (const [key, val] of Object.entries(items)) {
@@ -254,6 +256,7 @@
       mk('avatar-colors', COLORS, avatarChoice.color, (k) => { avatarChoice = { ...parseAvatar(`${avatarChoice.animal}:${k}`), dirty: true }; }, (k) => k + ' colour');
     }
     $('avatar-save').addEventListener('click', async () => {
+      if (usesCustom(profile) && !avatarChoice.dirty) return notice('Choose a preset first.', 'ok');
       const user = await acct.getUser();
       const { error } = await acct.saveAvatar(user.id, avatarChoice.key);
       notice(error ? '❌ ' + friendly(error) : '✅ Avatar saved.', error ? 'error' : 'ok');
@@ -282,7 +285,9 @@
       box.className = 'avatar-status';
       box.textContent = '';
       if (!sub) return;
-      if (sub.status === 'pending') { box.classList.add('pending'); box.textContent = '⏳ Your avatar is awaiting admin approval.'; }
+      if (sub.status === 'approved') {
+        box.textContent = '✅ Your last picture was approved.';
+      } else if (sub.status === 'pending') { box.classList.add('pending'); box.textContent = '⏳ Your avatar is awaiting admin approval.'; }
       else if (sub.status === 'rejected') {
         box.classList.add('rejected');
         box.textContent = '❌ Your last picture was not approved' + (sub.reason ? ': ' + sub.reason : '.') + ' You can upload another one.';
@@ -296,7 +301,7 @@
       notice('Uploading…', 'ok');
       const { error } = await acct.uploadAvatar(user.id, file);
       if (error) notice('❌ ' + (UPLOAD_MSG[error] || 'Could not upload that picture.'), 'error');
-      else notice('✅ Uploaded. Your avatar is awaiting admin approval.', 'ok');
+      else notice('✅ Picture uploaded.', 'ok');
       await syncAvatars();
     });
 
