@@ -276,7 +276,9 @@
     };
     async function renderAvatarStatus(userId) {
       const box = $('avatar-status');
-      const sub = await acct.latestSubmission(userId).catch(() => null);
+      const version = ++statusVersion;
+      const sub = await acct.latestSubmission(userId).catch(() => undefined);
+      if (version !== statusVersion || userId !== activeUser || sub === undefined) return;
       box.className = 'avatar-status';
       box.textContent = '';
       if (!sub) return;
@@ -295,7 +297,7 @@
       const { error } = await acct.uploadAvatar(user.id, file);
       if (error) notice('❌ ' + (UPLOAD_MSG[error] || 'Could not upload that picture.'), 'error');
       else notice('✅ Uploaded. Your avatar is awaiting admin approval.', 'ok');
-      await renderAvatarStatus(user.id);
+      await syncAvatars();
     });
 
     // ----- rendering -----
@@ -329,15 +331,18 @@
       for (const u of data || []) list.appendChild(li(`${u.display_name || '(no name)'}: ${totalPoints(u.solved || {})} points, ${Object.keys(u.solved || {}).length} days`));
     }
 
+    let statusVersion = 0, queueVersion = 0, queueKey = '', activeUser = null, syncing = false;
+    const reviewing = new Set();
     async function renderAvatarQueue() {
+      const version = ++queueVersion;
       const list = $('adm-avatars');
-      list.replaceChildren();
       const subs = await acct.listSubmissions();
+      const key = JSON.stringify(subs);
+      if (version !== queueVersion || key === queueKey) return;
       const pending = subs.filter((s) => s.status === 'pending');
-      $('adm-avatar-count').textContent = pending.length ? pending.length + ' waiting' : '';
-      $('adm-avatar-empty').hidden = pending.length > 0;
       const row = async (s) => {
         const item = document.createElement('li');
+        item.dataset.id = s.id;
         const img = document.createElement('img');
         img.alt = 'Submitted avatar';
         if (s.status === 'pending') { const url = await acct.previewUrl(s); if (url) img.src = url; }
@@ -355,11 +360,18 @@
           const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'Approve';
           const no = document.createElement('button'); no.type = 'button'; no.textContent = 'Reject';
           const act = async (approve) => {
+            if (reviewing.has(s.id)) return;
+            reviewing.add(s.id);
             ok.disabled = no.disabled = true;
-            const { error } = await acct.reviewAvatar(s.id, approve, reason.value.trim());
-            notice(error ? '❌ ' + (error === 'forbidden' ? 'Admins only.' : error === 'already_reviewed' ? 'Already reviewed.' : 'Could not save that decision.')
+            const actor = activeUser;
+            const { error } = await acct.reviewAvatar(s.id, approve, reason.value.trim())
+              .catch(() => ({ error: 'unconfirmed' }));
+            reviewing.delete(s.id);
+            if (!actor || actor !== activeUser) return;
+            if (error) ok.disabled = no.disabled = false;
+            notice(error ? '❌ ' + (error === 'forbidden' ? 'Admins only.' : error === 'already_reviewed' ? 'Already reviewed.' : error === 'session' ? 'Please sign in again.' : 'Decision not confirmed. Check the queue and retry if still pending.')
                          : approve ? '✅ Approved. It is now public.' : '✅ Rejected.', error ? 'error' : 'ok');
-            renderAvatarQueue().catch(() => {});
+            await syncAvatars();
           };
           ok.addEventListener('click', () => act(true));
           no.addEventListener('click', () => act(false));
@@ -368,11 +380,63 @@
         item.append(...(s.status === 'pending' ? [img] : []), meta);
         return item;
       };
-      for (const s of [...pending, ...subs.filter((x) => x.status !== 'pending').slice(0, 10)]) list.appendChild(await row(s));
+      const existing = new Map([...list.children].map(el => [el.dataset.id, el]));
+      const rows = await Promise.all(subs.map(s => {
+        const old = existing.get(s.id);
+        return s.status === 'pending' && old?.querySelector('input') ? old : row(s);
+      }));
+      if (version !== queueVersion) return;
+      queueKey = key;
+      const focused = list.contains(document.activeElement) && document.activeElement;
+      list.replaceChildren(...rows);
+      if (focused && focused.isConnected) focused.focus({ preventScroll: true });
+      $('adm-avatar-count').textContent = pending.length ? pending.length + ' waiting' : '';
+      $('adm-avatar-empty').hidden = pending.length > 0;
     }
 
+    // Poll only visible pages. Coalesce focus, timer and post-mutation refreshes.
+    let again = false;
+    async function syncAvatars() {
+      if (syncing) { again = true; return; }
+      if (!activeUser || document.hidden) return;
+      syncing = true;
+      const id = activeUser;
+      try {
+        await Promise.allSettled([
+          acct.getProfile(id).then(next => {
+            if (id !== activeUser || JSON.stringify(next) === JSON.stringify(profile)) return;
+            profile = next;
+            if (!avatarChoice.dirty) avatarChoice = parseAvatar(profile?.avatar);
+            renderAvatarPicker();
+          }),
+          renderAvatarStatus(id),
+          !$('admin-tab').hidden && renderAvatarQueue()
+        ]);
+      } finally {
+        syncing = false;
+        if (again) { again = false; void syncAvatars(); }
+      }
+    }
+    setInterval(syncAvatars, 6000);
+    window.addEventListener('focus', syncAvatars);
+    document.addEventListener('visibilitychange', syncAvatars);
+    $('admin-tab').addEventListener('click', syncAvatars);
+    let generation = 0;
     async function render() {
+      const current = ++generation;
       const user = await acct.getUser();
+      if (current !== generation) return;
+      if (activeUser !== user?.id) {
+        ++queueVersion;
+        queueKey = '';
+        $('adm-avatars').replaceChildren();
+        $('admin-tab').hidden = true;
+        $('avatar-status').textContent = '';
+        profile = null;
+        avatarChoice = parseAvatar(DEFAULT_AVATAR);
+        renderAvatarPicker();
+      }
+      activeUser = user?.id;
       $('guest-view').hidden = !!user;
       $('member-view').hidden = !user;
       if (!user) return;
@@ -383,8 +447,10 @@
         progress = await acct.loadProgress(user); // also merges guest progress from this device
         $('display-name').value = progress.display_name || '';
         renderProgress(progress);
-        profile = await acct.getProfile(user.id);
-        avatarChoice = parseAvatar(profile && profile.avatar);
+        const saved = await acct.getProfile(user.id);
+        if (current !== generation) return;
+        profile = saved;
+        if (!avatarChoice.dirty) avatarChoice = parseAvatar(profile?.avatar);
         renderAvatarPicker();
         renderAvatarStatus(user.id);
         $('sync-status').textContent = 'Synced to your account. Your progress follows you to any device.';
@@ -392,11 +458,13 @@
         $('sync-status').textContent = '⚠️ Could not sync right now: ' + friendly(e);
       }
       const admin = await acct.isAdmin();
+      if (current !== generation) return;
       $('admin-tab').hidden = !admin;
       if (admin) { renderAdmin().catch(() => {}); renderAvatarQueue().catch(() => {}); }
     }
 
-    supabase.auth.onAuthStateChange((event) => {
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && activeUser && activeUser === session?.user.id) return;
       if (event === 'PASSWORD_RECOVERY') {
         $('guest-view').hidden = true; $('member-view').hidden = true; $('recovery-view').hidden = false;
       } else if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
