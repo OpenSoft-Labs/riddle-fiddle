@@ -1,5 +1,10 @@
 # Desktop changelog
 
+## v0.2.9
+- The shared website now refreshes avatars, moderation status and leaderboard images automatically while visible and on return.
+- Preset saves respect profile permissions. Admin decisions reconcile uncertain responses and the queue avoids duplicate rows.
+- Help links use the OpenSoft-Labs repository. The updater and single-instance handling are unchanged.
+
 ## v0.2.8
 - Matches the website's new profile avatars: the **CEO Cat** preset and custom picture uploads (admin approved) work in the app
   because it shows the live website. Uploading opens the normal system file picker (PNG, JPEG or WebP, up to 2 MB).

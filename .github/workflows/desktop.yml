@@ -4,9 +4,11 @@ name: Build desktop app
 on:
   push:
     branches: [desktop-releases]
+  pull_request:
+    branches: [desktop-releases]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   smoke:
     runs-on: ubuntu-24.04
@@ -33,18 +35,22 @@ jobs:
         run: |
           VERSION=$(node -p "require('./desktop/package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
+          if [ "$GITHUB_REF" != "refs/heads/desktop-releases" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$VERSION" >/dev/null 2>&1; then
             echo "v$VERSION already exists: build only, no publish"; echo "publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "v$VERSION is new: will publish"; echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
   build:
+    permissions:
+      contents: write
     needs: [smoke, plan]
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest, macos-15, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:

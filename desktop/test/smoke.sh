@@ -11,7 +11,7 @@ npm install --silent
 npx electron-builder --linux dir --publish never >/dev/null
 export SMOKE_OUT="$WORK/smoke.log"; : > "$SMOKE_OUT"
 BIN="$(ls "$WORK"/dist/linux-unpacked/ | grep -v -E '\.|chrome|lib|locales|resources' | head -1)"
-timeout 90 xvfb-run -a "$WORK/dist/linux-unpacked/$BIN" --disable-gpu --disable-dev-shm-usage || true
+timeout 90 xvfb-run -a "$WORK/dist/linux-unpacked/$BIN" --disable-gpu --disable-dev-shm-usage
 cat "$SMOKE_OUT"
 VERSION="$(node -p "require('$ROOT/package.json').version")"
 node - "$SMOKE_OUT" "$VERSION" <<'JS'
