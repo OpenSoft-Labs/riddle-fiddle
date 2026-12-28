@@ -1,5 +1,11 @@
 # Desktop changelog
 
+## v0.2.8
+- Matches the website's new profile avatars: the **CEO Cat** preset and custom picture uploads (admin approved) work in the app
+  because it shows the live website. Uploading opens the normal system file picker (PNG, JPEG or WebP, up to 2 MB).
+- No change to updating or quitting; the single-instance fix from v0.2.7 is unchanged.
+- Needs the website update and database migration described in the website README to be live for uploads to work.
+
 ## v0.2.7
 - Fixed: after an in-app update, many "Riddle Fiddle" processes could pile up and the app would not open. Only one copy
   of the app can run now (a second launch just focuses the open window), and the installer no longer launches the app
