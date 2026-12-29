@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Menu, ipcMain, session } = require('electron');
+const { app, BrowserWindow, shell, Menu, ipcMain, session, nativeTheme } = require('electron');
 const { pathToFileURL } = require('url');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
@@ -78,10 +78,14 @@ function createMain() {
   mainWin.webContents.on('will-navigate', (e, url) => {
     if (!isOurSite(url) && !url.startsWith(APP_URL_PREFIX)) { e.preventDefault(); openExternalSafe(url); }
   });
-  mainWin.on('closed', () => { mainWin = null; });
+  mainWin.webContents.on('did-finish-load', syncFromSite);
+  mainWin.webContents.on('did-navigate-in-page', syncFromSite);
+  const themeTimer = setInterval(syncFromSite, 2000);   // picks up the theme toggle on the page within a couple of seconds
+  mainWin.on('closed', () => { clearInterval(themeTimer); mainWin = null; });
 }
 
 function openPanel(name, title, size) {
+  syncFromSite();
   if (panels[name] && !panels[name].isDestroyed()) { panels[name].focus(); return; }
   const win = new BrowserWindow({
     width: size[0], height: size[1], title, resizable: false, minimizable: false,
@@ -159,6 +163,29 @@ ipcMain.handle('update:download', async (e) => {
 ipcMain.handle('update:install', (e) => { if (trusted(e)) autoUpdater.quitAndInstall(true, true); });
 ipcMain.handle('open-external', (e, url) => { if (trusted(e) && typeof url === 'string') openExternalSafe(url); });
 
+// ---------- website toolbar + theme, mirrored in the app ----------
+// The View menu shows the same links, in the same order, as the website's toolbar. It is read from the live page so it can never
+// drift; this list is only used until the first page has loaded (and if the page cannot be read).
+const FALLBACK_NAV = [
+  ['index.html', "🧩 Today's challenge"], ['archive.html', '📚 Archive'], ['create.html', '✏️ Submit'],
+  ['leaderboard.html', '🏆 Leaderboard'], ['about.html', '💡 About'], ['account.html', '👤 Account'],
+];
+let siteNav = FALLBACK_NAV;
+const READ_NAV = "Array.from(document.querySelectorAll('nav.nav-buttons a')).map(function(a){return [a.getAttribute('href'), a.textContent.trim()]})";
+const READ_THEME = "(function(){try{return localStorage.getItem('theme')}catch(e){return null}})()";
+
+async function syncFromSite() {
+  try {
+    if (!mainWin || mainWin.isDestroyed() || !isOurSite(mainWin.webContents.getURL())) return;
+    const theme = await mainWin.webContents.executeJavaScript(READ_THEME);
+    // The Settings/About/Setup windows follow the system colour scheme, which we point at the website's choice.
+    nativeTheme.themeSource = theme === 'dark' || theme === 'light' ? theme : 'system';
+    const links = await mainWin.webContents.executeJavaScript(READ_NAV);
+    const clean = (Array.isArray(links) ? links : []).filter((l) => Array.isArray(l) && /^[a-z]+\.html$/.test(l[0]) && typeof l[1] === 'string' && l[1].length > 0 && l[1].length <= 40);
+    if (clean.length && JSON.stringify(clean) !== JSON.stringify(siteNav)) { siteNav = clean; buildMenu(); }
+  } catch { /* page not ready; try again later */ }
+}
+
 // ---------- menu ----------
 function buildMenu() {
   const isMac = process.platform === 'darwin';
@@ -177,6 +204,8 @@ function buildMenu() {
     { label: isMac ? 'Riddle Fiddle' : 'File', submenu: appItems },
     { label: 'View', submenu: [
       { label: 'Home', accelerator: 'CmdOrCtrl+H', click: () => mainWin && mainWin.loadURL(SITE) },
+      ...siteNav.map(([href, label], i) => ({ label, accelerator: i < 9 ? `CmdOrCtrl+${i + 1}` : undefined, click: () => mainWin && mainWin.loadURL(`${SITE}/${href}`) })),
+      { type: 'separator' },
       { role: 'reload' }, { role: 'togglefullscreen' }, { type: 'separator' },
       { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
     ] },
