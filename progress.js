@@ -123,3 +123,31 @@ export function matchAnswer(guess, answer) {
   }
   return null;
 }
+
+// ---------------------------------------------------------------- multiple choice for long answers
+/** Long answers are tedious to type exactly, so they are offered as a multiple-choice question. */
+export function isLongAnswer(answer) {
+  const s = String(answer || '').trim();
+  return s.split(/\s+/).filter(Boolean).length >= 4 || s.length >= 28;
+}
+function hashSeed(str) { let h = 2166136261; for (const c of String(str)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rng(seed) { let a = hashSeed(seed); return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function shuffled(list, rand) { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+/**
+ * Four options (the right answer + three look-alike answers from other riddles), in a fixed order for a given seed so a
+ * page reload shows the same choices. Returns null when there are not enough different answers to build a fair question.
+ */
+export function buildChoices(correct, pool, seed, count = 4) {
+  const key = (s) => normalizeAnswer(s);
+  const seen = new Set([key(correct)]);
+  const others = [];
+  for (const p of pool || []) { const k = key(p); if (k && !seen.has(k)) { seen.add(k); others.push(String(p).trim()); } }
+  if (others.length < count - 1) return null;
+  const rand = rng(seed);
+  const len = String(correct).length;
+  // Prefer answers of a similar shape (long ones, similar length) so the right one does not stand out.
+  const close = shuffled(others, rand).sort((a, b) => (Math.abs(a.length - len) + (isLongAnswer(a) ? 0 : 25)) - (Math.abs(b.length - len) + (isLongAnswer(b) ? 0 : 25)));
+  const picks = close.slice(0, Math.max(count - 1, 8));
+  return shuffled([String(correct).trim(), ...shuffled(picks, rand).slice(0, count - 1)], rand);
+}

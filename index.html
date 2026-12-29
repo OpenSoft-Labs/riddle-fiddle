@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="A playful riddle-solving website with daily challenges, leaderboard tracking, and community submissions." />
   <link rel="stylesheet" href="style.css" />
+  <script src="theme.js"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🧩%3C/text%3E%3C/svg%3E" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
 </head>
@@ -14,9 +15,10 @@
 
   <header>
     <h1>🧩 Riddle Fiddle</h1>
-    <nav class="nav-buttons">
-      <a href="create.html">✏️ Submit</a>
+    <nav class="nav-buttons" aria-label="Main">
+      <a href="index.html" aria-current="page">🧩 Today's challenge</a>
       <a href="archive.html">📚 Archive</a>
+      <a href="create.html">✏️ Submit</a>
       <a href="leaderboard.html">🏆 Leaderboard</a>
       <a href="about.html">💡 About</a>
       <a href="account.html">👤 Account</a>
@@ -38,6 +40,11 @@
         <label for="answer">Your answer</label>
         <input type="text" id="answer" placeholder="Type your answer…" autocomplete="off" />
         <button id="submit-answer" type="button">Check answer</button>
+      </div>
+
+      <div id="mc-area" hidden role="group" aria-labelledby="mc-label">
+        <p id="mc-label"><strong>Pick the answer</strong></p>
+        <div id="mc-buttons" class="mc-options"></div>
       </div>
 
       <div id="choice-area" hidden role="group" aria-labelledby="choice-label">
@@ -64,19 +71,10 @@
 
   <script type="module">
     import * as acct from './account.js';
-    import { pointsFor, POINTS, matchAnswer } from './progress.js';
+    import { pointsFor, POINTS, matchAnswer, isLongAnswer, buildChoices } from './progress.js';
     import { defaultDisplayName } from './progress.js';
     const supabase = acct.supabase;
 
-    // Theme
-    const toggleBtn = document.getElementById('theme-toggle');
-    function applyTheme(theme) {
-      document.body.classList.toggle('dark', theme === 'dark');
-      toggleBtn.textContent = theme === 'dark' ? '🌞' : '🌙';
-      localStorage.setItem('theme', theme);
-    }
-    toggleBtn.addEventListener('click', () => applyTheme(document.body.classList.contains('dark') ? 'light' : 'dark'));
-    applyTheme(localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 
     // Helpers
     let member = null;   // signed-in user, or null for guests
@@ -131,9 +129,36 @@
             $('feedback').after(warn);
           }
         }
+      } else if (await showMultipleChoice()) {
+        // long answer: multiple choice instead of typing
       } else {
         $('answer-area').hidden = false;
       }
+    }
+
+    // Long answers are offered as a multiple-choice question (the right answer plus three look-alikes from other riddles).
+    async function showMultipleChoice() {
+      if (!isLongAnswer(riddle.answer)) return false;
+      const { data } = await supabase.from('riddles').select('answer').eq('approved', true);
+      const options = buildChoices(riddle.answer, (data || []).map((r) => r.answer), `${today}:${riddle.id}`);
+      if (!options) return false;
+      const box = $('mc-buttons');
+      box.replaceChildren();
+      for (const label of options) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mc-option';
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+          if (label === riddle.answer.trim()) { $('mc-area').hidden = true; onSolved(''); return; }
+          btn.disabled = true;
+          $('feedback').textContent = '❌ Not quite. Try another one!';
+          $('feedback').style.color = 'red';
+        });
+        box.appendChild(btn);
+      }
+      $('mc-area').hidden = false;
+      return true;
     }
 
     function onSolved(note) {
@@ -142,6 +167,7 @@
       $('feedback').style.color = 'green';
       $('answer-area').hidden = true;
       $('choice-area').hidden = true;
+      $('mc-area').hidden = true;
       if (member) { saveMemberScore(); return; }
       // Guests can play, but only members get on the leaderboard.
       localStorage.setItem('solved-' + today, riddle.id + '');

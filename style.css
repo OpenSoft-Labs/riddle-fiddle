@@ -13,7 +13,7 @@
   --shadow: 0 8px 22px rgba(120, 60, 20, 0.08);
 }
 
-body.dark {
+:root.dark, body.dark {
   --bg: #211a17;
   --surface: #2e241f;
   --text: #fbeee3;
@@ -463,3 +463,8 @@ footer a { color: var(--accent); font-weight: 600; }
 .avatar-queue img { width: 96px; height: 96px; border-radius: 12px; object-fit: cover; background: #fff; }
 .avatar-queue .meta { flex: 1; min-width: 12rem; }
 .avatar-queue input[type=text] { width: 100%; }
+
+.mc-options { display: grid; gap: .6rem; margin-top: .5rem; }
+.mc-option { text-align: left; white-space: normal; line-height: 1.35; border-radius: 14px; background: var(--accent-soft); color: var(--text); border: 2px solid var(--border); padding: .7rem .9rem; font-weight: 600; cursor: pointer; }
+.mc-option:hover:not(:disabled) { border-color: var(--accent); }
+.mc-option:disabled { opacity: .45; text-decoration: line-through; cursor: default; }
