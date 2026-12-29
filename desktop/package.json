@@ -3,7 +3,7 @@
   "productName": "Riddle Fiddle",
   "version": "0.3.1",
   "description": "Early access desktop app for Riddle Fiddle",
-  "author": "FUN Studios",
+  "author": "OpenSoft Labs",
   "license": "MIT",
   "homepage": "https://riddle-diddle-preview.vercel.app",
   "main": "main.js",
@@ -80,7 +80,7 @@
         "deb"
       ],
       "category": "Game",
-      "maintainer": "FUN Studios",
+      "maintainer": "OpenSoft Labs",
       "icon": "build/icon.png"
     },
     "artifactName": "RiddleFiddle-${version}-${os}-${arch}.${ext}",
