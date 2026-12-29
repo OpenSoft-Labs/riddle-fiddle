@@ -43,7 +43,7 @@ The "Load API Ninjas riddle" button needs your own API key. Put it in `API_NINJA
 
 ## Credits
 
-Created by FUN Studios.
+Created by OpenSoft Labs.
 
 ## Updates
 The app uses `electron-updater` against GitHub prereleases. Settings > Updates (also the About window and the
