@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="style.css" />
   <script src="theme.js"></script>
   <script type="module">
+    import { redirectIfRestricted } from './staff.js';
+    redirectIfRestricted();   // UI convenience only; the database refuses writes from restricted accounts
     import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
     const supabaseUrl = 'https://kvnadhknocxbcbiyobil.supabase.co';

@@ -44,3 +44,13 @@ test('archive has difficulty and type filters wired to server-side columns', () 
   for (const id of ['f-difficulty', 'f-type']) assert.ok(a.includes(`id="${id}"`));
   for (const col of ["eq('difficulty'", "eq('long_form'", "eq('mcq_answer'"]) assert.ok(a.includes(col), col);
 });
+
+test('admin dashboard and restriction page exist, escape output and never trust the client', () => {
+  const admin = readFileSync(new URL('./admin.html', import.meta.url), 'utf8');
+  const restricted = readFileSync(new URL('./restricted.html', import.meta.url), 'utf8');
+  for (const s of ['Overview', 'Users', 'Moderation', 'Riddles', 'Avatars', 'Appeals', 'Audit log']) assert.ok(admin.includes(s), s);
+  assert.ok(admin.includes('const esc'));
+  assert.ok(!/service_role/i.test(admin + restricted));
+  assert.ok(restricted.includes('submit_appeal') && restricted.includes('Sign out'));
+  for (const f of ['index.html', 'create.html', 'account.html']) assert.ok(readFileSync(new URL('./' + f, import.meta.url), 'utf8').includes('redirectIfRestricted'));
+});
