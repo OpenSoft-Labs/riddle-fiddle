@@ -151,3 +151,10 @@ export function buildChoices(correct, pool, seed, count = 4) {
   const picks = close.slice(0, Math.max(count - 1, 8));
   return shuffled([String(correct).trim(), ...shuffled(picks, rand).slice(0, count - 1)], rand);
 }
+
+// ---------------------------------------------------------------- daily scoring
+// The daily challenge awards a flat 10 points for every difficulty (the existing leaderboard behaviour). Difficulty-based
+// points (easy 10 / medium 20 / hard 30, see POINTS) stay available behind this switch but are OFF until explicitly approved.
+export const USE_DIFFICULTY_POINTS = false;
+export const DAILY_POINTS = 10;
+export const dailyPoints = (difficulty) => (USE_DIFFICULTY_POINTS ? pointsFor(difficulty) : DAILY_POINTS);

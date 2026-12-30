@@ -30,3 +30,17 @@ test('theme.js stores one key, follows the system until chosen, and syncs across
   assert.ok(t.includes("'theme'") && t.includes("'storage'") && t.includes('prefers-color-scheme'));
   assert.ok(/:root\.dark, body\.dark/.test(readFileSync(new URL('./style.css', import.meta.url), 'utf8')));
 });
+
+test('difficulty UI: badges carry a text label and the question uses text-only rendering', () => {
+  const ui = readFileSync(new URL('./riddle-ui.js', import.meta.url), 'utf8');
+  assert.ok(ui.includes('textContent = LEVELS[difficulty].toUpperCase()') && ui.includes('aria-label'));
+  assert.ok(!/innerHTML/.test(ui));
+  const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  for (const lvl of ['easy', 'medium', 'hard']) assert.ok(css.includes(`.level-${lvl}`) && css.includes(`:root.dark .level-${lvl}`));
+  assert.ok(/\.riddle-q\.long[^}]*line-height: 1\.75/.test(css) && /white-space: pre-line/.test(css));
+});
+test('archive has difficulty and type filters wired to server-side columns', () => {
+  const a = html('archive');
+  for (const id of ['f-difficulty', 'f-type']) assert.ok(a.includes(`id="${id}"`));
+  for (const col of ["eq('difficulty'", "eq('long_form'", "eq('mcq_answer'"]) assert.ok(a.includes(col), col);
+});

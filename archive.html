@@ -33,6 +33,24 @@
     <section class="archive-search">
       <label for="search">Search riddles</label>
       <input type="search" id="search" placeholder="Type a word from the question or answer…" autocomplete="off" />
+      <div class="filters" role="group" aria-label="Filter riddles">
+        <label for="f-difficulty">Difficulty
+          <select id="f-difficulty">
+            <option value="">All difficulties</option>
+            <option value="easy">Easy</option>
+            <option value="medium">Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+        </label>
+        <label for="f-type">Type
+          <select id="f-type">
+            <option value="">All types</option>
+            <option value="standard">Standard riddles</option>
+            <option value="logic">Logic puzzles (long)</option>
+            <option value="mcq">Multiple choice (long answers)</option>
+          </select>
+        </label>
+      </div>
       <p id="status" role="status"></p>
     </section>
     <div id="riddle-grid" class="flashcards"></div>
@@ -46,6 +64,7 @@
   </footer>
 
   <script type="module">
+    import { difficultyBadge } from './riddle-ui.js';
     const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;",'\'':"&#39;"}[c]));
 
     const PAGE_SIZE = 60;
@@ -57,6 +76,10 @@
     let page = 0;
     let shown = 0;
     let term = '';
+    let difficulty = '';
+    let type = '';
+    const fDifficulty = document.getElementById('f-difficulty');
+    const fType = document.getElementById('f-type');
     let loading = false;
 
     function setStatus(text) { status.textContent = text; }
@@ -99,14 +122,15 @@
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
       card.setAttribute('aria-pressed', 'false');
-      const meta = [riddle.difficulty, riddle.category]
+      const meta = [riddle.category, riddle.long_form ? 'logic puzzle' : '', riddle.mcq_answer ? 'multiple choice' : '']
         .filter(v => v && v !== 'unknown' && v !== 'api')
         .map(v => esc(v))
         .join(' · ');
+      const levelBadge = difficultyBadge(riddle.difficulty);
       card.innerHTML = `
         <div class="flashcard-inner">
           <div class="flashcard-face front">
-            <p class="flashcard-label">Riddle${meta ? ' · ' + meta : ''}</p>
+            <p class="flashcard-label">Riddle${levelBadge ? ' ' + levelBadge.outerHTML : ''}${meta ? ' · ' + meta : ''}</p>
             ${riddle.source === 'Community' ? '<span class="badge-fan">👥 Fan-made</span>' : ''}
             <p class="flashcard-text"></p>
             <span class="flashcard-hint">Tap or press Enter to reveal</span>
@@ -119,6 +143,7 @@
       `;
       const frontText = card.querySelector('.front .flashcard-text');
       const backText = card.querySelector('.back .flashcard-text');
+      if (riddle.long_form || riddle.question.length > 160) frontText.classList.add('long-text');
       frontText.after(clampText(frontText, riddle.question, MAX_QUESTION) || '');
       backText.after(clampText(backText, riddle.answer, MAX_ANSWER) || '');
 
@@ -155,6 +180,10 @@
       if (term) {
         query = query.or(`question.ilike.%${term}%,answer.ilike.%${term}%`);
       }
+      if (['easy', 'medium', 'hard'].includes(difficulty)) query = query.eq('difficulty', difficulty);
+      if (type === 'standard') query = query.eq('long_form', false);
+      if (type === 'logic') query = query.or('long_form.eq.true,category.eq.logic');
+      if (type === 'mcq') query = query.eq('mcq_answer', true);
 
       const { data, error } = await query;
       loading = false;
@@ -169,7 +198,7 @@
       page += 1;
 
       if (shown === 0) {
-        setStatus(term ? 'No riddles match your search.' : 'No riddles yet.');
+        setStatus(term || difficulty || type ? 'No riddles match your search or filters.' : 'No riddles yet.');
       } else {
         setStatus(`Showing ${shown} riddle${shown === 1 ? '' : 's'}${term ? ' matching “' + term + '”' : ''}.`);
       }
@@ -184,6 +213,10 @@
         fetchPage(true);
       }, 300);
     });
+
+    for (const [el, set] of [[fDifficulty, (v) => { difficulty = v; }], [fType, (v) => { type = v; }]]) {
+      el.addEventListener('change', () => { set(el.value); fetchPage(true); });
+    }
 
     loadMoreBtn.addEventListener('click', () => fetchPage(false));
 

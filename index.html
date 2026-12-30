@@ -33,8 +33,8 @@
 
     <section class="riddle-card" aria-live="polite">
       <p id="daily-status">Loading today's riddle…</p>
-      <p><strong id="daily-question"></strong></p>
       <p id="daily-meta" class="tag" hidden></p>
+      <p id="daily-question" class="riddle-q"></p>
 
       <div id="answer-area" hidden>
         <label for="answer">Your answer</label>
@@ -71,7 +71,8 @@
 
   <script type="module">
     import * as acct from './account.js';
-    import { pointsFor, POINTS, matchAnswer, isLongAnswer, buildChoices } from './progress.js';
+    import { dailyPoints, matchAnswer, isLongAnswer, buildChoices } from './progress.js';
+    import { difficultyBadge, renderQuestion } from './riddle-ui.js';
     import { defaultDisplayName } from './progress.js';
     const supabase = acct.supabase;
 
@@ -103,9 +104,13 @@
         return;
       }
       riddle = data[0];
-      $('daily-status').textContent = 'Riddle of the day';
-      $('daily-question').textContent = riddle.question;
-      $('daily-meta').textContent = `${riddle.difficulty} • ${POINTS[riddle.difficulty] ?? 10} points`;
+      $('daily-status').textContent = '';
+      renderQuestion($('daily-question'), riddle.question);
+      const meta = $('daily-meta');
+      meta.replaceChildren();
+      const badge = difficultyBadge(riddle.difficulty);
+      if (badge) meta.append(badge, ' ');
+      meta.append(`Riddle of the day • ${dailyPoints(riddle.difficulty)} points`);
       $('daily-meta').hidden = false;
 
       member = await acct.getUser();
@@ -162,7 +167,7 @@
     }
 
     function onSolved(note) {
-      const pts = POINTS[riddle.difficulty] ?? 10;
+      const pts = dailyPoints(riddle.difficulty);
       $('feedback').textContent = `✅ Correct! +${pts} points.${note || ''}`;
       $('feedback').style.color = 'green';
       $('answer-area').hidden = true;
@@ -232,12 +237,12 @@
     // (error 23505 just means it is already there).
     async function postScore(name) {
       const { error } = await supabase.from('scores').insert({
-        name, points: pointsFor(riddle.difficulty), riddle_id: riddle.id, user_id: member.id });
+        name, points: dailyPoints(riddle.difficulty), riddle_id: riddle.id, user_id: member.id });
       if (error && error.code !== '23505') throw error;
     }
 
     async function saveMemberScore() {
-      const pts = pointsFor(riddle.difficulty);
+      const pts = dailyPoints(riddle.difficulty);
       try {
         const p = await acct.recordSolve(today, riddle.id, pts, member.user_metadata?.display_name || defaultDisplayName(member.email));
         await postScore(p.display_name || defaultDisplayName(member.email));

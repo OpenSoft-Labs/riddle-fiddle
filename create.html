@@ -30,7 +30,7 @@
 
   <main>
   <form id="riddle-form">
-    <input name="question" placeholder="Riddle question" required />
+    <textarea name="question" placeholder="Riddle question" rows="3" maxlength="3000" required></textarea>
     <input name="answer" placeholder="Answer" required />
     <select name="difficulty">
       <option value="easy">Easy</option>
@@ -42,6 +42,7 @@
       <option value="abstract">Abstract</option>
       <option value="wordplay">Wordplay</option>
     </select>
+    <p id="len-hint" class="hint-count" aria-live="polite"></p>
     <button type="submit">Submit</button>
   </form>
   </main>
@@ -52,6 +53,25 @@
 
   <script type="module">
     const form = document.getElementById('riddle-form');
+    // Recommended maximum length per difficulty (read from the server; staff can change it). Only a hint: longer
+    // riddles are accepted and simply live in the Archive as long-form puzzles instead of being a daily challenge.
+    let limits = { easy: 250, medium: 600, hard: 1500 };
+    window.supabase.from('difficulty_config').select('difficulty,max_chars').then(({ data }) => {
+      if (data) for (const r of data) limits[r.difficulty] = r.max_chars;
+      updateHint();
+    });
+    const hint = document.getElementById('len-hint');
+    function updateHint() {
+      const n = form.question.value.length, max = limits[form.difficulty.value];
+      const over = n > max;
+      hint.textContent = over
+        ? `${n} characters: longer than the ${max} recommended for ${form.difficulty.value}. It will be kept as a long-form puzzle in the Archive, not a daily challenge.`
+        : `${n} / ${max} characters recommended for ${form.difficulty.value}.`;
+      hint.classList.toggle('over', over);
+    }
+    form.question.addEventListener('input', updateHint);
+    form.difficulty.addEventListener('change', updateHint);
+    updateHint();
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const data = {
