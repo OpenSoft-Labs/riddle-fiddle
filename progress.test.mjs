@@ -77,3 +77,9 @@ test('leading clause helper', () => {
   assert.equal(leadingClause('The same. They both weigh a pound!'), 'same');
   assert.equal(matchAnswer('answer', 'Answer: Ambrosia'), null);
 });
+
+import { dailyPoints, USE_DIFFICULTY_POINTS } from './progress.js';
+test('daily challenge awards a flat 10 points for every difficulty unless difficulty points are explicitly enabled', () => {
+  assert.equal(USE_DIFFICULTY_POINTS, false);
+  for (const d of ['easy', 'medium', 'hard', 'unknown', undefined]) assert.equal(dailyPoints(d), 10);
+});

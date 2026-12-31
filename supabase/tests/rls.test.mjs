@@ -70,10 +70,11 @@ before(async () => {
   `);
   await db.exec(readFileSync(new URL('../migrations/20261228000000_custom_avatars.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../migrations/20261228210000_stable_daily_riddle.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../migrations/20261230000000_difficulty.sql', import.meta.url), 'utf8'));
 });
 
 test('migrations are re-runnable', async () => {
-  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql', '20261228210000_stable_daily_riddle.sql'])
+  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql', '20261228210000_stable_daily_riddle.sql', '20261230000000_difficulty.sql'])
     await db.exec(readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 });
 
@@ -302,4 +303,52 @@ test('daily riddle: picked once per day and stable when riddles are added; past 
   assert.equal((await as('anon', '', 'select count(*)::int c from public.daily_riddles')).rows[0].c >= 1, true);
   await fails(as('authenticated', ALICE, `insert into public.daily_riddles (day, riddle_id) values ('2030-01-01', 1)`));
   await fails(as('anon', '', `update public.daily_riddles set riddle_id = 1`));
+});
+
+// ---------------------------------------------------------------- difficulty
+test('difficulty: unknown is classified once, authored levels are never overwritten, text is never changed', async () => {
+  const q = (n) => 'word '.repeat(n).trim() + '.';
+  const ins = async (question, difficulty) => (await db.query(
+    `insert into public.riddles (question, answer, difficulty, approved) values ($1, 'a', $2, true) returning difficulty, difficulty_source, long_form, question`, [question, difficulty])).rows[0];
+  const easy = await ins('What has keys but cannot open locks?', 'unknown');
+  assert.deepEqual([easy.difficulty, easy.difficulty_source], ['easy', 'auto']);
+  const medium = await ins('One. Two. Three. Four. Five clues here.', 'unknown');
+  assert.deepEqual([medium.difficulty, medium.difficulty_source], ['medium', 'auto']);
+  const hard = await ins(('Clue number one is here. ').repeat(8), 'unknown');
+  assert.equal(hard.difficulty, 'hard');
+  const authored = await ins('Short one?', 'hard');
+  assert.deepEqual([authored.difficulty, authored.difficulty_source], ['hard', 'author']);
+  assert.equal(hard.question.length, ('Clue number one is here. ').repeat(8).length);   // nothing truncated
+});
+test('difficulty: long_form follows the configured recommended length', async () => {
+  const long = (await db.query(`insert into public.riddles (question, answer, difficulty, approved) values ($1, 'a', 'easy', true) returning id, long_form`, ['x'.repeat(260)])).rows[0];
+  assert.equal(long.long_form, true);                                   // 260 > 250 for easy
+  const ok = (await db.query(`insert into public.riddles (question, answer, difficulty, approved) values ($1, 'a', 'easy', true) returning long_form`, ['x'.repeat(250)])).rows[0];
+  assert.equal(ok.long_form, false);
+  await fails(as('authenticated', ALICE, `select public.set_difficulty_limit('easy', 400)`));           // members cannot
+  await fails(as('authenticated', ADMIN, `select public.set_difficulty_limit('easy', 10)`));            // out of range
+  await as('authenticated', ADMIN, `select public.set_difficulty_limit('easy', 400)`);
+  assert.equal((await db.query(`select long_form from public.riddles where id=${long.id}`)).rows[0].long_form, false);
+  await as('authenticated', ADMIN, `select public.set_difficulty_limit('easy', 250)`);
+  assert.equal((await db.query(`select long_form from public.riddles where id=${long.id}`)).rows[0].long_form, true);
+  await as('authenticated', ALICE, `update public.difficulty_config set max_chars = 20000`);   // silently matches no rows
+  assert.equal((await db.query(`select max_chars from public.difficulty_config where difficulty='easy'`)).rows[0].max_chars, 250);
+});
+test('difficulty: an admin edit is recorded as such', async () => {
+  const r = (await db.query(`insert into public.riddles (question, answer, difficulty, approved) values ('Q?', 'a', 'easy', true) returning id`)).rows[0];
+  await as('authenticated', ADMIN, `update public.riddles set difficulty = 'hard' where id = ${r.id}`);
+  assert.deepEqual((await db.query(`select difficulty, difficulty_source from public.riddles where id=${r.id}`)).rows[0], { difficulty: 'hard', difficulty_source: 'admin' });
+});
+test('difficulty: mcq_answer matches the page rule (4+ words or 28+ characters)', async () => {
+  let n = 0;
+  const mk = async (a) => (await db.query(`insert into public.riddles (question, answer, difficulty, approved) values ($2, $1, 'easy', true) returning mcq_answer`, [a, `Q mcq ${n++}?`])).rows[0].mcq_answer;
+  assert.equal(await mk('A coffin'), false);
+  assert.equal(await mk('The shadow of a tree'), true);
+  assert.equal(await mk('Supercalifragilisticexpialidocious!!'), true);
+});
+test('difficulty: the daily pick skips long-form puzzles', async () => {
+  await db.exec(`delete from public.daily_riddles; delete from public.riddles;`);
+  await db.exec(`insert into public.riddles (question, answer, difficulty, approved) values ('${'y'.repeat(900)}', 'a', 'easy', true), ('Short one?', 'b', 'easy', true)`);
+  const picked = (await as('anon', '', 'select question from public.daily_riddle()')).rows[0].question;
+  assert.equal(picked, 'Short one?');
 });

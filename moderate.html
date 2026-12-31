@@ -29,6 +29,16 @@
         <button type="button" data-tab="all" class="tab">All riddles</button>
         <button type="button" data-tab="scores" class="tab">Leaderboard</button>
       </nav>
+      <details id="limits" class="mod-card" hidden>
+        <summary>Daily challenge: recommended question length</summary>
+        <p class="hint">Longer riddles are never deleted or shortened. They are marked long-form and stay in the Archive.</p>
+        <form id="limits-form" class="filters">
+          <label>Easy <input type="number" name="easy" min="50" max="20000" required /></label>
+          <label>Medium <input type="number" name="medium" min="50" max="20000" required /></label>
+          <label>Hard <input type="number" name="hard" min="50" max="20000" required /></label>
+          <button type="submit">Save limits</button>
+        </form>
+      </details>
       <button id="import-btn" type="button" hidden>📥 Import up to 50 riddles from API Ninjas</button>
     </section>
     <div id="panel"></div>
@@ -90,7 +100,8 @@
       card.append(
         el('p', {}, [el('strong', { textContent: 'Riddle: ' }), document.createTextNode(riddle.question)]),
         el('p', {}, [el('strong', { textContent: 'Answer: ' }), document.createTextNode(riddle.answer)]),
-        el('p', { textContent: `${riddle.difficulty} • ${riddle.category} • ${riddle.source} • ${riddle.approved ? 'approved' : 'pending'}` })
+        el('p', { textContent: `${riddle.difficulty}${riddle.difficulty_source === 'auto' ? ' (auto-classified, please review)' : ''} • ${riddle.category} • ${riddle.source} • ${riddle.approved ? 'approved' : 'pending'}`
+          + (riddle.long_form ? ` • ⚠ long-form puzzle (${riddle.question.length} characters, kept out of the daily challenge)` : '') })
       );
 
       const actions = el('div', { className: 'actions' });
@@ -207,6 +218,19 @@
       accessToken = session.access_token;
       tabs.hidden = false;
       importBtn.hidden = false;
+      $('limits').hidden = false;
+      const limitsForm = $('limits-form');
+      supabase.from('difficulty_config').select('difficulty,max_chars').then(({ data }) => {
+        for (const r of data || []) limitsForm[r.difficulty].value = r.max_chars;
+      });
+      limitsForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        for (const level of ['easy', 'medium', 'hard']) {
+          const { error } = await supabase.rpc('set_difficulty_limit', { p_difficulty: level, p_max: Number(limitsForm[level].value) });
+          if (error) return showError(error);
+        }
+        alert('Saved. Long-form flags were updated for every riddle.');
+      });
       importBtn.addEventListener('click', async () => {
         importBtn.disabled = true;
         setStatus('Importing from API Ninjas… this can take up to a minute.');
