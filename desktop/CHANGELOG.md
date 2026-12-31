@@ -1,5 +1,12 @@
 # Desktop changelog
 
+## v0.3.2
+- The daily riddle now has a difficulty badge (Easy, Medium, Hard), and long riddles use a smaller, easier-to-read layout.
+- The Archive can be filtered by difficulty and by standard, logic or multiple-choice riddles.
+- Accounts: suspended or banned accounts see a restriction page (with an appeal form) on the website and in the app.
+- Staff get a new Administration dashboard (users, moderation, riddles, avatars, appeals, audit log) under Account.
+- These features come from the live site; this release just keeps the app's version in step.
+
 ## v0.3.1
 - The View menu now lists the same links, in the same order, as the website's toolbar (Today's challenge, Archive, Submit,
   Leaderboard, About, Account), with Ctrl/Cmd+1-6. It reads them from the live site, so they stay in step automatically.
