@@ -126,7 +126,7 @@
           <div><strong id="adm-members">–</strong><span>member accounts</span></div>
         </div>
         <div class="actions">
-          <a class="cta-button" href="moderate.html">Open management tools</a>
+          <a class="cta-button" href="moderate.html">Open management tools</a> <a class="cta-button" href="admin.html">Administration dashboard</a>
         </div>
         <h3>Pending avatars <span id="adm-avatar-count" class="tag"></span></h3>
         <p id="adm-avatar-empty" class="hint">No avatars waiting for review.</p>
@@ -143,6 +143,8 @@
   </footer>
 
   <script type="module">
+    import { redirectIfRestricted } from './staff.js';
+    redirectIfRestricted();   // UI convenience only; the database refuses writes from restricted accounts
     import * as acct from './account.js';
     import { ANIMALS, COLORS, DEFAULT_AVATAR, CUSTOM_AVATAR, parseAvatar, avatarElement, animalGlyph, profileAvatar, usesCustom } from './avatars.js';
     import { totalPoints, currentStreak, bestStreak } from './progress.js';

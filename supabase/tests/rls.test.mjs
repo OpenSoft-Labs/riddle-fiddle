@@ -22,12 +22,12 @@ before(async () => {
   await db.exec(`
     create role anon nologin; create role authenticated nologin;
     create schema auth;
-    create table auth.users (id uuid primary key, email text);
+    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz default now(), created_at timestamptz default now(), last_sign_in_at timestamptz);
     create function auth.uid() returns uuid language sql stable
       as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth, public to anon, authenticated;
     grant execute on function auth.uid() to anon, authenticated;
-    insert into auth.users values ('${ADMIN}','${ADMIN_EMAIL}'),('${ALICE}','alice@example.com'),
+    insert into auth.users (id,email) values ('${ADMIN}','${ADMIN_EMAIL}'),('${ALICE}','alice@example.com'),
       ('${BOB}','bob@example.com'),('${MALLORY}','mallory@example.com');
 
     -- live schema before the migration (with the old e-mail based policies)
@@ -71,10 +71,12 @@ before(async () => {
   await db.exec(readFileSync(new URL('../migrations/20261228000000_custom_avatars.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../migrations/20261228210000_stable_daily_riddle.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../migrations/20261230000000_difficulty.sql', import.meta.url), 'utf8'));
+  await db.exec(`grant select, insert, update, delete on public.scores to authenticated;`).catch(() => {});
+  { const t=readFileSync(new URL('../migrations/20261230100000_roles_moderation.sql', import.meta.url), 'utf8'); try { await db.exec(t); } catch(e){ console.log('ERR',e.message,e.position,'\n',t.slice(Math.max(0,e.position-200),+e.position+80)); throw e; } }
 });
 
 test('migrations are re-runnable', async () => {
-  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql', '20261228210000_stable_daily_riddle.sql', '20261230000000_difficulty.sql'])
+  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql', '20261228210000_stable_daily_riddle.sql', '20261230000000_difficulty.sql', '20261230100000_roles_moderation.sql'])
     await db.exec(readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 });
 
@@ -351,4 +353,88 @@ test('difficulty: the daily pick skips long-form puzzles', async () => {
   await db.exec(`insert into public.riddles (question, answer, difficulty, approved) values ('${'y'.repeat(900)}', 'a', 'easy', true), ('Short one?', 'b', 'easy', true)`);
   const picked = (await as('anon', '', 'select question from public.daily_riddle()')).rows[0].question;
   assert.equal(picked, 'Short one?');
+});
+
+// ---------------------------------------------------------------- roles & moderation
+const OWNER = '00000000-0000-0000-0000-0000000000f1';
+const MOD = '00000000-0000-0000-0000-0000000000f2';
+const V = '00000000-0000-0000-0000-0000000000f3';   // victim
+test('roles: owner bootstrap is service-side only, once, verified accounts only', async () => {
+  await db.exec(`insert into auth.users (id,email) values ('${OWNER}','o@example.com'),('${MOD}','m@example.com'),('${V}','v@example.com')`);
+  await fails(as('authenticated', ALICE, 'select public.bootstrap_owner($1)', [ALICE]));
+  await fails(as('anon', '', 'select public.bootstrap_owner($1)', [ALICE]));
+  await db.exec(`insert into auth.users (id,email,email_confirmed_at) values ('00000000-0000-0000-0000-0000000000f9','u@example.com',null)`);
+  await fails(db.query('select public.bootstrap_owner($1)', ['00000000-0000-0000-0000-0000000000f9']));
+  await db.query('select public.bootstrap_owner($1)', [OWNER]);
+  await fails(db.query('select public.bootstrap_owner($1)', [ALICE]));
+  assert.equal((await as('authenticated', OWNER, 'select public.my_role() r')).rows[0].r, 'owner');
+});
+test('roles: promotion rules, no self-promotion, owner immutable', async () => {
+  await fails(as('authenticated', ALICE, "select public.set_user_role($1,'admin')", [ALICE]));
+  await fails(as('authenticated', ALICE, "select public.set_user_role($1,'moderator')", [BOB]));
+  await fails(as('authenticated', ADMIN, "select public.set_user_role($1,'admin')", [ALICE]));      // admins cannot create admins
+  await fails(as('authenticated', ADMIN, "select public.set_user_role($1,'user')", [OWNER]));
+  await fails(as('authenticated', OWNER, "select public.set_user_role($1,'user')", [OWNER]));
+  await fails(as('authenticated', OWNER, "select public.set_user_role($1,'owner')", [ALICE]));
+  await as('authenticated', ADMIN, "select public.set_user_role($1,'moderator')", [MOD]);
+  assert.equal((await as('authenticated', MOD, 'select public.my_role() r')).rows[0].r, 'moderator');
+  await fails(as('authenticated', MOD, "select public.set_user_role($1,'moderator')", [BOB]));
+  await as('authenticated', OWNER, "select public.set_user_role($1,'admin')", [BOB]);
+  await as('authenticated', OWNER, "select public.set_user_role($1,'user')", [BOB]);
+  assert.equal((await as('authenticated', BOB, 'select public.is_admin() a')).rows[0].a, false);
+  assert.equal((await as('authenticated', ALICE, 'select * from public.staff_roles')).rows.length, 0);
+});
+test('moderation: warnings, suspensions, bans, permissions and protection', async () => {
+  await fails(as('authenticated', ALICE, "select public.moderate_user($1,'warning','spam')", [V]));
+  await fails(as('authenticated', MOD, "select public.moderate_user($1,'ban','spam')", [V]));            // moderators cannot ban
+  await fails(as('authenticated', MOD, "select public.moderate_user($1,'warning','spam')", [ADMIN]));     // nor touch staff above them
+  await fails(as('authenticated', ADMIN, "select public.moderate_user($1,'ban','spam')", [OWNER]));
+  await fails(as('authenticated', OWNER, "select public.moderate_user($1,'ban','spam')", [OWNER]));
+  await fails(as('authenticated', MOD, "select public.moderate_user($1,'suspension','spam',null,null,2000)", [V]));
+  await fails(as('authenticated', MOD, "select public.moderate_user($1,'warning','not_a_reason')", [V]));
+  await as('authenticated', MOD, "select public.moderate_user($1,'warning','spam','be nice')", [V]);
+  assert.equal((await as('authenticated', V, "select public.is_restricted() r")).rows[0].r, false);   // warning does not restrict
+  await as('authenticated', MOD, "select public.moderate_user($1,'suspension','spam',null,null,24)", [V]);
+  assert.equal((await as('authenticated', V, "select public.is_restricted() r")).rows[0].r, true);
+  const mine = (await as('authenticated', V, 'select public.my_restriction() r')).rows[0].r;
+  assert.equal(mine.kind, 'suspension'); assert.ok(!JSON.stringify(mine).includes(MOD));   // actor + internal notes are hidden
+  // restricted users cannot write
+  await fails(as('authenticated', V, "insert into public.scores (name, points, user_id) values ('v', 10, $1)", [V]));
+  await fails(as('authenticated', V, "insert into public.riddles (question, answer, approved) values ('Banned Q','a',false)"));
+  // expiry is automatic
+  await db.exec(`update public.moderation_actions set expires_at = now() - interval '1 minute' where target_id='${V}' and kind='suspension'`);
+  assert.equal((await as('authenticated', V, "select public.is_restricted() r")).rows[0].r, false);
+  // staff who are restricted lose their powers
+  await as('authenticated', ADMIN, "select public.moderate_user($1,'suspension','spam',null,null,1)", [MOD]);
+  await fails(as('authenticated', MOD, "select public.moderate_user($1,'warning','spam')", [V]));
+  await as('authenticated', ADMIN, 'select public.lift_restriction($1)', [MOD]);
+  assert.equal((await as('authenticated', MOD, 'select public.my_role() r')).rows[0].r, 'moderator');
+});
+test('appeals: ban -> appeal -> review rules -> reversal; rate limits', async () => {
+  await fails(as('authenticated', ALICE, "select public.submit_appeal('this is a long enough appeal message')"));   // nothing to appeal
+  await as('authenticated', ADMIN, "select public.moderate_user($1,'ban','harassment')", [V]);
+  await fails(as('authenticated', V, "select public.submit_appeal('short')"));
+  const id = (await as('authenticated', V, "select public.submit_appeal('I believe this was a mistake, please look again.') id")).rows[0].id;
+  await fails(as('authenticated', V, "select public.submit_appeal('I believe this was a mistake, please look again.')"));   // one open appeal
+  await fails(as('authenticated', MOD, "select public.review_appeal($1,'approved')", [id]));        // moderators cannot decide bans
+  await fails(as('authenticated', V, "select public.review_appeal($1,'approved')", [id]));
+  await fails(as('authenticated', ADMIN, "select public.review_appeal($1,'approved')", [id]));       // not your own decision
+  await as('authenticated', OWNER, "select public.review_appeal($1,'approved','ok')", [id]);
+  assert.equal((await as('authenticated', V, "select public.is_restricted() r")).rows[0].r, false);
+});
+test('audit log: admins only, append-only, covers staff actions', async () => {
+  assert.equal((await as('authenticated', ALICE, 'select * from public.audit_log')).rows.length, 0);
+  assert.equal((await as('authenticated', MOD, 'select * from public.audit_log')).rows.length, 0);
+  assert.ok((await as('authenticated', ADMIN, 'select * from public.audit_log')).rows.length >= 5);
+  await fails(as('authenticated', ADMIN, 'update public.audit_log set action = $1', ['x']));
+  await fails(as('authenticated', ADMIN, 'delete from public.audit_log'));
+  await fails(db.query('delete from public.audit_log'));
+  await fails(db.query('truncate public.audit_log'));
+  await fails(as('anon', '', 'select * from public.audit_log'));
+});
+test('dashboard: only staff can list users; no emails are returned', async () => {
+  await fails(as('authenticated', ALICE, 'select * from public.admin_list_users()'));
+  await fails(as('authenticated', ALICE, 'select public.admin_overview()'));
+  const r = await as('authenticated', MOD, 'select * from public.admin_list_users($1)', ['']);
+  assert.ok(r.rows.length > 0); assert.ok(!JSON.stringify(r.rows).includes('@'));
 });

@@ -70,6 +70,8 @@
   </footer>
 
   <script type="module">
+    import { redirectIfRestricted } from './staff.js';
+    redirectIfRestricted();   // UI convenience only; the database refuses writes from restricted accounts
     import * as acct from './account.js';
     import { dailyPoints, matchAnswer, isLongAnswer, buildChoices } from './progress.js';
     import { difficultyBadge, renderQuestion } from './riddle-ui.js';

@@ -89,7 +89,7 @@ Deno.serve(async (req) => {
     const asCaller = createClient(URL_, Deno.env.get('SUPABASE_ANON_KEY')!, {
       global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false },
     });
-    const isAdmin = await asCaller.rpc('is_admin');
+    const isAdmin = await asCaller.rpc('is_staff');
     if (isAdmin.error || isAdmin.data !== true) return json(req, 403, { error: 'forbidden' });
 
     const id = String(body.id ?? '');

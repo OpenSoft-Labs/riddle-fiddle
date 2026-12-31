@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="robots" content="noindex" />
+  <title>Account restricted · Riddle Fiddle</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header><h1>Riddle Fiddle</h1></header>
+  <main>
+    <section class="riddle-card" aria-live="polite">
+      <h2 id="title">Checking your account…</h2>
+      <dl id="details" hidden>
+        <dt>Reason</dt><dd id="reason"></dd>
+        <dt>Restricted on</dt><dd id="since"></dd>
+        <dt>Expires</dt><dd id="until"></dd>
+      </dl>
+      <p id="explanation"></p>
+      <form id="appeal" hidden>
+        <h3>Appeal this decision</h3>
+        <label for="msg">Tell us why you think this was a mistake (20–2000 characters)</label>
+        <textarea id="msg" rows="5" maxlength="2000" required minlength="20"></textarea>
+        <button class="cta-button" type="submit">Submit appeal</button>
+      </form>
+      <p id="status" role="status"></p>
+      <button id="out" class="cta-button" type="button">Sign out</button>
+    </section>
+  </main>
+  <script type="module">
+    import { supabase, logOut } from './account.js';
+    import { myRestriction, reasonLabel } from './staff.js';
+    const $ = (id) => document.getElementById(id);
+    const fmt = (d) => new Date(d).toLocaleString();
+    async function load() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { location.replace('login.html'); return; }
+      const r = await myRestriction();
+      if (!r) { location.replace('index.html'); return; }       // not restricted (any more)
+      $('title').textContent = r.kind === 'ban' ? 'Your Riddle Fiddle account has been banned.' : 'Your Riddle Fiddle account has been suspended.';
+      $('reason').textContent = reasonLabel(r.reason_code);
+      $('since').textContent = fmt(r.created_at);
+      $('until').textContent = r.expires_at ? fmt(r.expires_at) : 'Until reversed by a moderator';
+      $('explanation').textContent = r.explanation || '';
+      $('details').hidden = false;
+      const st = r.appeal_status;
+      if (!st || st === 'rejected') $('appeal').hidden = false;
+      if (st === 'pending' || st === 'under_review') $('status').textContent = 'Your appeal has been received and is waiting for review.';
+      if (st === 'rejected') $('status').textContent = 'Your last appeal was rejected' + (r.appeal_response ? ': ' + r.appeal_response : '.');
+    }
+    $('appeal').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const { error } = await supabase.rpc('submit_appeal', { p_message: $('msg').value });
+      $('status').textContent = error ? (/rate_limited/.test(error.message) ? 'Too many appeals today. Please try again later.' : /already_open/.test(error.message) ? 'You already have an open appeal.' : 'Could not submit your appeal.') : 'Appeal submitted. We will review it.';
+      if (!error) { $('appeal').hidden = true; }
+    });
+    $('out').addEventListener('click', async () => { await logOut(); location.replace('index.html'); });
+    load();
+  </script>
+</body>
+</html>
