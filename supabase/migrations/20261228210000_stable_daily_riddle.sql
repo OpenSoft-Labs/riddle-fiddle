@@ -17,7 +17,8 @@ insert into public.daily_riddles (day, riddle_id)
   where exists (select 1 from public.riddles r where r.id = v.id)
 on conflict (day) do nothing;
 
-create or replace function public.daily_riddle() returns setof public.riddles
+drop function if exists public.daily_riddle();
+create function public.daily_riddle() returns setof public.riddles
 language plpgsql security definer set search_path = '' as $$
 declare d date := (now() at time zone 'utc')::date; rid bigint;
 begin

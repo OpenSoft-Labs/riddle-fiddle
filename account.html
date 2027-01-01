@@ -321,8 +321,8 @@
     async function renderAdmin() {
       const count = async (q) => (await q).count ?? '–';
       const head = { count: 'exact', head: true };
-      $('adm-pending').textContent = await count(supabase.from('riddles').select('*', head).eq('approved', false));
-      $('adm-riddles').textContent = await count(supabase.from('riddles').select('*', head));
+      $('adm-pending').textContent = await count(supabase.from('riddles').select('id', head).eq('approved', false));
+      $('adm-riddles').textContent = await count(supabase.from('riddles').select('id', head));
       $('adm-scores').textContent = await count(supabase.from('scores').select('*', head));
       const { data, count: members } = await supabase.from('user_progress')
         .select('display_name,solved,updated_at', { count: 'exact' }).order('updated_at', { ascending: false }).limit(50);

@@ -39,10 +39,23 @@ test('difficulty UI: badges carry a text label and the question uses text-only r
   for (const lvl of ['easy', 'medium', 'hard']) assert.ok(css.includes(`.level-${lvl}`) && css.includes(`:root.dark .level-${lvl}`));
   assert.ok(/\.riddle-q\.long[^}]*line-height: 1\.75/.test(css) && /white-space: pre-line/.test(css));
 });
-test('archive has difficulty and type filters wired to server-side columns', () => {
+test('archive has difficulty and type filters wired to the server-side archive function', () => {
   const a = html('archive');
   for (const id of ['f-difficulty', 'f-type']) assert.ok(a.includes(`id="${id}"`));
-  for (const col of ["eq('difficulty'", "eq('long_form'", "eq('mcq_answer'"]) assert.ok(a.includes(col), col);
+  for (const arg of ['p_difficulty', 'p_type', 'p_search']) assert.ok(a.includes(arg), arg);
+});
+
+test('no page reads riddles.answer from the public API; today\'s answer is locked in the Archive', () => {
+  const a = html('archive'), idx = html('index');
+  assert.ok(a.includes("rpc('archive_riddles'") && a.includes('Answer locked until tomorrow'));
+  assert.ok(!a.includes(".from('riddles')"));                       // the table is never queried directly for cards
+  assert.ok(idx.includes("rpc('check_daily_answer'") && idx.includes("rpc('daily_choices'"));
+  assert.ok(!/riddle\.answer|matchAnswer|buildChoices/.test(idx));    // the answer is never in the page's data
+  for (const p of ['index', 'archive', 'account', 'create', 'moderate', 'admin']) {
+    const h = html(p);
+    assert.ok(!/from\('riddles'\)\.select\('\*'/.test(h), p);      // select=* is refused by the database for riddles
+  }
+  assert.ok(html('moderate').includes("rpc('staff_riddles'"));
 });
 
 test('admin dashboard and restriction page exist, escape output and never trust the client', () => {

@@ -73,7 +73,7 @@
     import { redirectIfRestricted } from './staff.js';
     redirectIfRestricted();   // UI convenience only; the database refuses writes from restricted accounts
     import * as acct from './account.js';
-    import { dailyPoints, matchAnswer, isLongAnswer, buildChoices } from './progress.js';
+    import { dailyPoints } from './progress.js';
     import { difficultyBadge, renderQuestion } from './riddle-ui.js';
     import { defaultDisplayName } from './progress.js';
     const supabase = acct.supabase;
@@ -90,17 +90,7 @@
 
     async function loadDaily() {
       // The server picks (and remembers) today's riddle, so it cannot change during the day when riddles are added.
-      let data, error;
-      ({ data, error } = await supabase.rpc('daily_riddle'));
-      if (error || !data || data.length === 0) {
-        // Fallback if the function is unavailable: same rotation as before.
-        const { count, error: countError } = await supabase
-          .from('riddles').select('*', { count: 'exact', head: true }).eq('approved', true);
-        if (!countError && count) {
-          const index = dayNumber % count;
-          ({ data, error } = await supabase.from('riddles').select('*').eq('approved', true).order('id').range(index, index));
-        }
-      }
+      const { data, error } = await supabase.rpc('daily_riddle');
       if (error || !data || data.length === 0) {
         $('daily-status').textContent = '⚠️ Could not load today\'s riddle. Please try again later.';
         return;
@@ -143,12 +133,18 @@
       }
     }
 
-    // Long answers are offered as a multiple-choice question (the right answer plus three look-alikes from other riddles).
+    // Asks the server whether a guess is right. The answer itself never reaches the browser before it is solved.
+    async function verify(guess, mode) {
+      const { data, error } = await supabase.rpc('check_daily_answer', { p_guess: guess, p_mode: mode });
+      if (error || !data) return { error: true };
+      return data;
+    }
+
+    // Long answers are offered as a multiple-choice question (options are chosen and ordered by the server).
     async function showMultipleChoice() {
-      if (!isLongAnswer(riddle.answer)) return false;
-      const { data } = await supabase.from('riddles').select('answer').eq('approved', true);
-      const options = buildChoices(riddle.answer, (data || []).map((r) => r.answer), `${today}:${riddle.id}`);
-      if (!options) return false;
+      if (!riddle.mcq_answer) return false;
+      const { data: options } = await supabase.rpc('daily_choices');
+      if (!options || options.length < 4) return false;
       const box = $('mc-buttons');
       box.replaceChildren();
       for (const label of options) {
@@ -156,10 +152,11 @@
         btn.type = 'button';
         btn.className = 'mc-option';
         btn.textContent = label;
-        btn.addEventListener('click', () => {
-          if (label === riddle.answer.trim()) { $('mc-area').hidden = true; onSolved(''); return; }
+        btn.addEventListener('click', async () => {
+          const r = await verify(label, 'choice');
+          if (r.result === 'exact') { $('mc-area').hidden = true; onSolved(''); return; }
           btn.disabled = true;
-          $('feedback').textContent = '❌ Not quite. Try another one!';
+          $('feedback').textContent = r.error ? '⚠️ Could not check that just now. Please try again.' : '❌ Not quite. Try another one!';
           $('feedback').style.color = 'red';
         });
         box.appendChild(btn);
@@ -188,10 +185,10 @@
     }
 
     // The guess is a spelling away from the answer: ask which word the player meant.
-    function askWhichWord(typed) {
+    function askWhichWord(typed, exact) {
       const options = [
         { label: typed, correct: false },
-        { label: riddle.answer, correct: true },
+        { label: exact, correct: true },
       ].sort(() => Math.random() - 0.5);
       const box = $('choice-buttons');
       box.replaceChildren();
@@ -199,8 +196,10 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = o.label;
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           if (o.correct) {
+            const r = await verify(exact, 'typed');
+            if (r.result !== 'exact' && r.result !== 'close') { $('feedback').textContent = '⚠️ Could not check that just now. Please try again.'; return; }
             onSolved(' You picked the exact answer.');
           } else {
             $('choice-area').hidden = true;
@@ -218,17 +217,20 @@
       box.firstChild.focus();
     }
 
-    function checkAnswer() {
+    async function checkAnswer() {
       const typed = $('answer').value.trim();
       if (!typed) {
         $('feedback').textContent = '❌ Please enter an answer.';
         $('feedback').style.color = 'red';
         return;
       }
-      const result = matchAnswer(typed, riddle.answer);
-      if (result === 'exact') onSolved();
-      else if (result === 'close') onSolved(` Close enough! The exact answer was "${riddle.answer}".`);
-      else if (result === 'typo') askWhichWord(typed);
+      const r = await verify(typed, 'typed');
+      if (r.error) {
+        $('feedback').textContent = '⚠️ Could not check that just now. Please try again.';
+        $('feedback').style.color = 'red';
+      } else if (r.result === 'exact') onSolved();
+      else if (r.result === 'close') onSolved(` Close enough! The exact answer was "${r.answer}".`);
+      else if (r.result === 'typo') askWhichWord(typed, r.answer);
       else {
         $('feedback').textContent = '❌ Not quite. Try again!';
         $('feedback').style.color = 'red';

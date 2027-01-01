@@ -145,7 +145,12 @@
       const backText = card.querySelector('.back .flashcard-text');
       if (riddle.long_form || riddle.question.length > 160) frontText.classList.add('long-text');
       frontText.after(clampText(frontText, riddle.question, MAX_QUESTION) || '');
-      backText.after(clampText(backText, riddle.answer, MAX_ANSWER) || '');
+      if (riddle.locked) {
+        backText.textContent = '🔒 Answer locked until tomorrow';
+        card.classList.add('answer-locked');
+      } else {
+        backText.after(clampText(backText, riddle.answer, MAX_ANSWER) || '');
+      }
 
       const flip = () => {
         const flipped = card.classList.toggle('flipped');
@@ -170,22 +175,9 @@
       setStatus('Loading…');
 
       const from = page * PAGE_SIZE;
-      let query = window.supabase
-        .from('riddles')
-        .select('*')
-        .eq('approved', true)
-        .order('id')
-        .range(from, from + PAGE_SIZE - 1);
-
-      if (term) {
-        query = query.or(`question.ilike.%${term}%,answer.ilike.%${term}%`);
-      }
-      if (['easy', 'medium', 'hard'].includes(difficulty)) query = query.eq('difficulty', difficulty);
-      if (type === 'standard') query = query.eq('long_form', false);
-      if (type === 'logic') query = query.or('long_form.eq.true,category.eq.logic');
-      if (type === 'mcq') query = query.eq('mcq_answer', true);
-
-      const { data, error } = await query;
+      // The server hides the answer of today's daily riddle (locked) and unlocks it when the UTC day ends.
+      const { data, error } = await window.supabase.rpc('archive_riddles', {
+        p_search: term || null, p_difficulty: difficulty || null, p_type: type || null, p_limit: PAGE_SIZE, p_offset: from });
       loading = false;
 
       if (error) {
@@ -222,10 +214,10 @@
 
     fetchPage(true);
 
-    window.supabase
-      .channel('riddles')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'riddles' }, () => fetchPage(true))
-      .subscribe();
+    // Reload at the next UTC midnight so yesterday's answer unlocks without a manual refresh (the server decides, not this clock).
+    const untilMidnight = () => { const n = new Date(); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1) - n.getTime() + 5000; };
+    const scheduleUnlock = () => setTimeout(() => { fetchPage(true); scheduleUnlock(); }, Math.min(untilMidnight(), 2147483000));
+    scheduleUnlock();
   </script>
 </body>
 </html>
