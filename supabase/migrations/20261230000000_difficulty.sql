@@ -87,7 +87,8 @@ grant execute on function public.set_difficulty_limit(text, integer) to authenti
 
 -- Daily pick: same rule as before (once per UTC day, stored, identical for everyone) but only from riddles that are enjoyable
 -- to read; if nothing qualifies, fall back to all approved riddles.
-create or replace function public.daily_riddle() returns setof public.riddles
+drop function if exists public.daily_riddle();
+create function public.daily_riddle() returns setof public.riddles
 language plpgsql security definer set search_path = '' as $$
 declare d date := (now() at time zone 'utc')::date; rid bigint;
 begin

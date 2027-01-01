@@ -73,10 +73,11 @@ before(async () => {
   await db.exec(readFileSync(new URL('../migrations/20261230000000_difficulty.sql', import.meta.url), 'utf8'));
   await db.exec(`grant select, insert, update, delete on public.scores to authenticated;`).catch(() => {});
   { const t=readFileSync(new URL('../migrations/20261230100000_roles_moderation.sql', import.meta.url), 'utf8'); try { await db.exec(t); } catch(e){ console.log('ERR',e.message,e.position,'\n',t.slice(Math.max(0,e.position-200),+e.position+80)); throw e; } }
+  await db.exec(readFileSync(new URL('../migrations/20270101000000_locked_answers.sql', import.meta.url), 'utf8'));
 });
 
 test('migrations are re-runnable', async () => {
-  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql', '20261228210000_stable_daily_riddle.sql', '20261230000000_difficulty.sql', '20261230100000_roles_moderation.sql'])
+  for (const f of ['20261226000000_accounts.sql', '20261226130000_members_only_leaderboard.sql', '20261227000000_avatars.sql', '20261228000000_custom_avatars.sql', '20261228210000_stable_daily_riddle.sql', '20261230000000_difficulty.sql', '20261230100000_roles_moderation.sql', '20270101000000_locked_answers.sql'])
     await db.exec(readFileSync(new URL('../migrations/' + f, import.meta.url), 'utf8'));
 });
 
@@ -106,9 +107,9 @@ test('changing e-mail to an admin address does not grant admin', async () => {
 });
 
 test('riddles: public sees approved only; admin sees all; moderation is admin-only', async () => {
-  assert.equal((await as('anon', '', 'select * from public.riddles')).rows.length, 1);
-  assert.equal((await as('authenticated', ALICE, 'select * from public.riddles')).rows.length, 1);
-  assert.equal((await as('authenticated', ADMIN, 'select * from public.riddles')).rows.length, 2);
+  assert.equal((await as('anon', '', 'select id from public.riddles')).rows.length, 1);
+  assert.equal((await as('authenticated', ALICE, 'select id from public.riddles')).rows.length, 1);
+  assert.equal((await as('authenticated', ADMIN, 'select id from public.riddles')).rows.length, 2);
   assert.equal((await as('authenticated', ALICE, "update public.riddles set approved=true where question='Q2' returning 1")).rows.length, 0);
   assert.equal((await as('authenticated', ALICE, "delete from public.riddles where question='Q1' returning 1")).rows.length, 0);
   await fails(as('authenticated', ALICE, "insert into public.riddles (question, answer, approved) values ('X','Y',true)"));
@@ -119,20 +120,27 @@ test('riddles: public sees approved only; admin sees all; moderation is admin-on
   await as('authenticated', ADMIN, "insert into public.riddles (question, answer, approved) values ('Imported','i',true)");
 });
 
+let TODAY;
+async function solvedToday(uid) {
+  const { rows: [r] } = await db.query('select public.current_daily_id() as id');
+  TODAY = r.id;
+  await db.query("insert into public.daily_solves (user_id, day, riddle_id) values ($1, (now() at time zone 'utc')::date, $2) on conflict do nothing", [uid, r.id]);
+}
 test('scores: members only, own id only, one per day, only admin deletes', async () => {
   // guests can no longer post scores, with or without a user id
   await fails(as('anon', '', "insert into public.scores (name, points) values ('guest', 10)"));
   await fails(as('anon', '', "insert into public.scores (name, points, user_id) values ('x', 20, $1)", [BOB]));
   // members can post their own
-  await as('authenticated', ALICE, "insert into public.scores (name, points, user_id) values ('alice', 20, $1)", [ALICE]);
-  await as('authenticated', BOB, "insert into public.scores (name, points, user_id) values ('bob', 30, $1)", [BOB]);
+  await solvedToday(ALICE); await solvedToday(BOB);
+  await as('authenticated', ALICE, `insert into public.scores (name, points, user_id, riddle_id) values ('alice', 20, $1, ${TODAY})`, [ALICE]);
+  await as('authenticated', BOB, `insert into public.scores (name, points, user_id, riddle_id) values ('bob', 30, $1, ${TODAY})`, [BOB]);
   // ...but not as someone else, without an id, out of range, or with an empty name
-  await fails(as('authenticated', ALICE, "insert into public.scores (name, points, user_id) values ('x', 20, $1)", [BOB]));
+  await fails(as('authenticated', ALICE, `insert into public.scores (name, points, user_id, riddle_id) values ('x', 20, $1, ${TODAY})`, [BOB]));
   await fails(as('authenticated', ALICE, "insert into public.scores (name, points) values ('x', 20)"));
-  await fails(as('authenticated', ALICE, "insert into public.scores (name, points, user_id) values ('x', 999, $1)", [ALICE]));
-  await fails(as('authenticated', ALICE, "insert into public.scores (name, points, user_id) values ('', 10, $1)", [ALICE]));
+  await fails(as('authenticated', ALICE, `insert into public.scores (name, points, user_id, riddle_id) values ('x', 999, $1, ${TODAY})`, [ALICE]));
+  await fails(as('authenticated', ALICE, `insert into public.scores (name, points, user_id, riddle_id) values ('', 10, $1, ${TODAY})`, [ALICE]));
   // one score per member per day
-  await fails(as('authenticated', ALICE, "insert into public.scores (name, points, user_id) values ('alice', 10, $1)", [ALICE]));
+  await fails(as('authenticated', ALICE, `insert into public.scores (name, points, user_id, riddle_id) values ('alice', 10, $1, ${TODAY})`, [ALICE]));
   // everyone can read; the leaderboard view totals per member
   assert.equal((await as('anon', '', 'select * from public.scores')).rows.length, 2);
   const lb = (await as('anon', '', 'select name, points from public.leaderboard order by points desc')).rows;
@@ -178,7 +186,8 @@ test('merge_progress validates input and requires sign-in', async () => {
 });
 
 test('deleting an auth user removes their progress and admin row; scores are kept anonymously', async () => {
-  await as('authenticated', MALLORY, "insert into public.scores (name, points, user_id) values ('m', 1, $1)", [MALLORY]);
+  await solvedToday(MALLORY);
+  await as('authenticated', MALLORY, `insert into public.scores (name, points, user_id, riddle_id) values ('m', 1, $1, ${TODAY})`, [MALLORY]);
   await db.exec(`delete from auth.users where id='${MALLORY}'`);
   const s = await db.query("select user_id from public.scores where name='m'");
   assert.equal(s.rows[0].user_id, null);
@@ -263,7 +272,8 @@ test('custom avatars: approval updates profile and leaderboard, returns old imag
   await svc(`select public.avatar_review('33333333-3333-4333-8333-333333333333', $1, true, null)`, [ADMIN]);
   assert.equal((await as('anon', '', `select avatar from public.profiles where user_id='${NEW}'`)).rows[0].avatar, 'custom:image');
   // leaderboard exposes it
-  await as('authenticated', NEW, "insert into public.scores (name, points, user_id) values ('newbie', 5, $1)", [NEW]);
+  await solvedToday(NEW);
+  await as('authenticated', NEW, `insert into public.scores (name, points, user_id, riddle_id) values ('newbie', 5, $1, ${TODAY})`, [NEW]);
   const lb = (await as('anon', '', `select avatar, custom_avatar_path from public.leaderboard where user_id='${NEW}'`)).rows[0];
   assert.deepEqual([lb.avatar, lb.custom_avatar_path], ['custom:image', `${NEW}/33333333-3333-4333-8333-333333333333.webp`]);
 });
@@ -349,7 +359,7 @@ test('difficulty: mcq_answer matches the page rule (4+ words or 28+ characters)'
   assert.equal(await mk('Supercalifragilisticexpialidocious!!'), true);
 });
 test('difficulty: the daily pick skips long-form puzzles', async () => {
-  await db.exec(`delete from public.daily_riddles; delete from public.riddles;`);
+  await db.exec(`delete from public.daily_solves; delete from public.scores; delete from public.daily_riddles; delete from public.riddles;`);
   await db.exec(`insert into public.riddles (question, answer, difficulty, approved) values ('${'y'.repeat(900)}', 'a', 'easy', true), ('Short one?', 'b', 'easy', true)`);
   const picked = (await as('anon', '', 'select question from public.daily_riddle()')).rows[0].question;
   assert.equal(picked, 'Short one?');
@@ -437,4 +447,108 @@ test('dashboard: only staff can list users; no emails are returned', async () =>
   await fails(as('authenticated', ALICE, 'select public.admin_overview()'));
   const r = await as('authenticated', MOD, 'select * from public.admin_list_users($1)', ['']);
   assert.ok(r.rows.length > 0); assert.ok(!JSON.stringify(r.rows).includes('@'));
+});
+
+// ---------------------------------------------------------------- locked daily answers
+import { matchAnswer as jsMatch } from '../../progress.js';
+const G1 = '00000000-0000-0000-0000-0000000000a1';   // guest-ish member who solves
+const G2 = '00000000-0000-0000-0000-0000000000a2';   // member who only guesses wrong
+async function seedLocked() {
+  await db.exec(`delete from public.daily_solves; delete from public.scores; delete from public.daily_riddles; delete from public.riddles;`);
+  await db.exec(`insert into auth.users (id,email) values ('${G1}','g1@example.com'),('${G2}','g2@example.com') on conflict do nothing`);
+  const rows = [['What has keys but opens no locks?', 'A piano'], ['Q two?', 'Nowhere, survivors cannot be buried'], ['Q three?', 'The answer is a very long river of time'],
+    ['Q four?', 'A small wooden boat on the sea'], ['Q five?', 'Tomorrow never comes for anyone'], ['Q six?', 'Short']];
+  for (const [q, a] of rows) await db.query("insert into public.riddles (question, answer, difficulty, approved) values ($1,$2,'easy',true)", [q, a]);
+}
+const todayRow = async () => (await db.query(`select r.id, r.answer from public.riddles r where r.id = public.current_daily_id()`)).rows[0];
+
+test('locked answers: server matching agrees with the client rules', async () => {
+  const cases = [['piano', 'A piano'], ['the piano', 'A piano'], ['pianoo', 'A piano'], ['it is a piano', 'A piano'], ['guitar', 'A piano'],
+    ['nowhere', 'Nowhere, survivors cannot be buried'], ['nowher', 'Nowhere, survivors cannot be buried'], ['x', 'A piano'], ['', 'A piano'],
+    ['Clock!', 'a clock'], ['clok', 'a clock'], ['cat', 'cat'], ['cot', 'cat'], ['shadows', 'A shadow'], ['the wind blows', 'wind']];
+  for (const [g, a] of cases) {
+    const sql = (await db.query('select public.rf_match($1,$2) as m', [g, a])).rows[0].m;
+    assert.equal(sql, jsMatch(g, a), `${g} vs ${a}`);
+  }
+});
+
+test('locked answers: the public API cannot read answers at all', async () => {
+  await seedLocked();
+  for (const role of [['anon', ''], ['authenticated', G2], ['authenticated', ADMIN]]) {
+    await fails(as(role[0], role[1], 'select answer from public.riddles'));
+    await fails(as(role[0], role[1], 'select * from public.riddles'));
+    await fails(as(role[0], role[1], "select id from public.riddles where answer ilike '%piano%'"));   // no search oracle either
+  }
+  assert.ok((await as('anon', '', 'select id, question from public.riddles')).rows.length === 6);
+  const d = await as('anon', '', 'select * from public.daily_riddle()');
+  assert.equal(d.rows.length, 1);
+  assert.ok(!('answer' in d.rows[0]));
+  await fails(as('authenticated', ALICE, 'select * from public.staff_riddles()'));
+  await fails(as('anon', '', 'select * from public.staff_riddles()'));
+  assert.equal((await as('authenticated', ADMIN, 'select * from public.staff_riddles()')).rows.length, 6);
+});
+
+test('locked answers: the Archive hides today, shows yesterday, unlocks by server date', async () => {
+  await seedLocked();
+  const today = await todayRow();
+  const list = (await as('anon', '', 'select * from public.archive_riddles(null, null, null, 100, 0)')).rows;
+  assert.equal(list.length, 6);
+  const t = list.find((r) => r.id === today.id);
+  assert.equal(t.locked, true); assert.equal(t.answer, null);
+  assert.ok(list.filter((r) => r.id !== today.id).every((r) => r.locked === false && r.answer));
+  assert.ok(!JSON.stringify(list).includes(today.answer), 'the locked answer is nowhere in the response');
+  // searching for the locked answer finds nothing; the question still matches
+  assert.equal((await as('anon', '', 'select * from public.archive_riddles($1)', [today.answer.slice(0, 5)])).rows.length, 0);
+  assert.equal((await as('anon', '', 'select * from public.archive_riddles($1)', [t.question.slice(0, 8)])).rows.length, 1);
+  // the next UTC day: the old pick becomes yesterday and unlocks, the new pick is locked
+  const other = (await db.query('select id from public.riddles where id <> $1 order by id limit 1', [today.id])).rows[0].id;
+  await db.exec(`update public.daily_riddles set day = day - 1`);
+  await db.query("insert into public.daily_riddles (day, riddle_id) values ((now() at time zone 'utc')::date, $1)", [other]);
+  const next = await todayRow();
+  assert.equal(next.id, other);
+  const after = (await as('anon', '', 'select * from public.archive_riddles(null, null, null, 100, 0)')).rows;
+  assert.equal(after.find((r) => r.id === today.id).answer, today.answer);
+  assert.equal(after.find((r) => r.id === next.id).answer, null);
+  // filters keep working
+  assert.ok((await as('anon', '', "select * from public.archive_riddles(null, 'easy', 'mcq')")).rows.length > 0);
+});
+
+test('locked answers: checking happens on the server; only correct answers earn points', async () => {
+  await seedLocked();
+  const today = await todayRow();
+  const wrong = (await as('authenticated', G2, 'select public.check_daily_answer($1) r', ['definitely wrong'])).rows[0].r;
+  assert.equal(wrong.result, null); assert.ok(!JSON.stringify(wrong).includes(today.answer));
+  // no solve, no points (direct score inserts are refused)
+  await fails(as('authenticated', G2, `insert into public.scores (name, points, user_id, riddle_id) values ('g2', 10, $1, ${today.id})`, [G2]));
+  await fails(as('authenticated', G1, `insert into public.scores (name, points, user_id, riddle_id) values ('g1', 10, $1, ${today.id})`, [G1]));
+  // a guest can check but nothing is recorded
+  const guest = (await as('anon', '', 'select public.check_daily_answer($1) r', [today.answer])).rows[0].r;
+  assert.equal(guest.result, 'exact');
+  assert.equal((await db.query('select count(*)::int n from public.daily_solves')).rows[0].n, 0);
+  // the member solves it
+  const ok = (await as('authenticated', G1, 'select public.check_daily_answer($1) r', [today.answer.toLowerCase()])).rows[0].r;
+  assert.equal(ok.result, 'exact');
+  await as('authenticated', G1, `insert into public.scores (name, points, user_id, riddle_id) values ('g1', 10, $1, ${today.id})`, [G1]);
+  // a solve of a different riddle does not let you post for today's
+  const other = (await db.query('select id from public.riddles where id <> $1 limit 1', [today.id])).rows[0].id;
+  await fails(as('authenticated', G2, `insert into public.scores (name, points, user_id, riddle_id) values ('g2', 10, $1, ${other})`, [G2]));
+  // restricted members do not earn solves
+  await db.exec(`insert into public.moderation_actions (target_id, actor_id, kind, reason_code) values ('${G2}', '${ADMIN}', 'ban', 'spam')`);
+  await as('authenticated', G2, 'select public.check_daily_answer($1) r', [today.answer]);
+  assert.equal((await db.query('select count(*)::int n from public.daily_solves where user_id=$1', [G2])).rows[0].n, 0);
+  await db.exec(`update public.moderation_actions set status='reversed' where target_id='${G2}'`);
+});
+
+test('locked answers: multiple choice is built on the server and the right option has no tell', async () => {
+  await seedLocked();
+  // make today's riddle a long-answer one
+  await db.exec(`delete from public.daily_riddles`);
+  const long = (await db.query(`select id, answer from public.riddles where mcq_answer order by id limit 1`)).rows[0];
+  await db.query('insert into public.daily_riddles (day, riddle_id) values ((now() at time zone \'utc\')::date, $1)', [long.id]);
+  const a = (await as('anon', '', 'select public.daily_choices() c')).rows[0].c;
+  const b = (await as('anon', '', 'select public.daily_choices() c')).rows[0].c;
+  assert.deepEqual(a, b);                      // stable for the whole day
+  assert.equal(a.length, 4); assert.ok(a.includes(long.answer));
+  assert.equal((await as('anon', '', "select public.check_daily_answer($1, 'choice') r", [a.find((x) => x !== long.answer)])).rows[0].r.result, null);
+  assert.equal((await as('anon', '', "select public.check_daily_answer($1, 'choice') r", [long.answer])).rows[0].r.result, 'exact');
 });

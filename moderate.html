@@ -86,9 +86,8 @@
     async function loadRiddles(mode) {
       panel.textContent = '';
       setStatus('Loading…');
-      let query = supabase.from('riddles').select('*').order('id');
-      if (mode === 'pending') query = query.eq('approved', false);
-      const { data, error } = await query;
+      // Staff see answers through a server function; the public API never returns them.
+      const { data, error } = await supabase.rpc('staff_riddles', { p_pending: mode === 'pending' });
       if (error) return showError(error);
 
       setStatus(data.length ? `${data.length} riddle(s).` : 'Nothing here.', data.length ? '' : 'green');
