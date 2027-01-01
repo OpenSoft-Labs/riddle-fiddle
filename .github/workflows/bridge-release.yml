@@ -1,0 +1,32 @@
+name: Bridge release to the new desktop repository
+# One-time job. Apps older than v0.3.4 look for updates in this repository. This copies the v0.3.4 release (built in
+# OpenSoft-Labs/riddle-fiddle-desktop, which is where the app checks from v0.3.4 on) here, so those apps update and switch over.
+# Safe to re-run: it does nothing if the release already exists here.
+on:
+  workflow_dispatch:
+  push:
+    branches: [desktop-releases]
+    paths: ['.github/workflows/bridge-release.yml']
+permissions:
+  contents: write
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NEW: OpenSoft-Labs/riddle-fiddle-desktop
+      TAG: v0.3.4
+    steps:
+      - name: Copy the release
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$TAG already exists here"; exit 0; fi
+          for i in $(seq 1 90); do
+            n=$(gh release view "$TAG" -R "$NEW" --json assets --jq '.assets|length' 2>/dev/null || echo 0)
+            [ "$n" -ge 11 ] && break
+            echo "waiting for $TAG in $NEW ($n files)"; sleep 30
+          done
+          [ "$n" -ge 11 ] || { echo "release is not complete"; exit 1; }
+          mkdir rel && gh release download "$TAG" -R "$NEW" -D rel
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --prerelease \
+            --notes "Moves desktop updates to https://github.com/$NEW/releases. Install this update once; later updates come from there."
+          find rel -type f -print0 | xargs -0 gh release upload "$TAG" -R "$GITHUB_REPOSITORY"
