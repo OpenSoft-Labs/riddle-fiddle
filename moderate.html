@@ -208,11 +208,7 @@
         return;
       }
 
-      $('sign-out').hidden = false;
-      $('sign-out').addEventListener('click', async () => {
-        await supabase.auth.signOut();
-        window.location.replace('account.html');
-      });
+      // (Signing out lives on the Account page; the shared toolbar replaced this page's own button.)
 
       accessToken = session.access_token;
       tabs.hidden = false;

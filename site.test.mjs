@@ -67,3 +67,13 @@ test('admin dashboard and restriction page exist, escape output and never trust 
   assert.ok(restricted.includes('submit_appeal') && restricted.includes('Sign out'));
   for (const f of ['index.html', 'create.html', 'account.html']) assert.ok(readFileSync(new URL('./' + f, import.meta.url), 'utf8').includes('redirectIfRestricted'));
 });
+
+test('every element a page script looks up by id exists in that page (moderate.html regression)', () => {
+  for (const p of ['moderate', 'admin', 'restricted', 'index', 'archive']) {
+    const h = html(p);
+    const ids = new Set([...h.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+    for (const m of h.matchAll(/\$\('([\w-]+)'\)\.(hidden|textContent|addEventListener|innerHTML|value)/g)) {
+      assert.ok(ids.has(m[1]), `${p}.html uses #${m[1]} but it does not exist`);
+    }
+  }
+});
